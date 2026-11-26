@@ -14,5 +14,10 @@ minimumReleaseAge: 4320
 # https://pnpm.io/settings#trustpolicy
 trustPolicy: no-downgrade
 
+# https://pnpm.io/settings#trustpolicyexclude
+# Already locked through sass; published without the provenance its earlier versions had.
+trustPolicyExclude:
+  - chokidar@4.0.3
+
 # https://pnpm.io/settings#blockexoticsubdeps
 blockExoticSubdeps: true

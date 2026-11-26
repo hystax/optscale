@@ -24,6 +24,7 @@ const envSchema = Object.freeze({
   VITE_HOTJAR_ID: stringWithDefault(),
   VITE_MICROSOFT_OAUTH_CLIENT_ID: stringWithDefault(),
   VITE_BILLING_INTEGRATION: oneOf(["enabled", "disabled"], "disabled"),
+  VITE_CURRENT_PASSWORD_CHECK: oneOf(["true", "false"], "false"),
 });
 
 type EnvKeys = keyof typeof envSchema;
