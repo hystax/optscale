@@ -275,6 +275,8 @@ class CloudAccount(Base, CreatedMixin, ImmutableMixin, ValidatorMixin):
     cost_model = relationship('CostModel')
     auto_import = Column(NullableBool('auto_import'), nullable=False,
                          default=True, info=ColumnPermissions.full)
+    active = Column(NullableBool('active'), nullable=False,
+                    default=True, info=ColumnPermissions.full)
     import_period = Column(NullableInt('import_period'), default=1,
                            nullable=False, info=ColumnPermissions.none)
     last_import_at = Column(NullableInt('last_import_at'), default=0,
@@ -319,7 +321,7 @@ class CloudAccount(Base, CreatedMixin, ImmutableMixin, ValidatorMixin):
                          'deleted_at', name="uc_account_type_org_id_del_at"),)
 
     @validates('name', 'type', 'organization_id', 'config', 'auto_import',
-               'import_period', 'last_import_at', 'account_id', 'parent_id',
+               'active', 'import_period', 'last_import_at', 'account_id', 'parent_id',
                'process_recommendations', 'last_import_source_id',
                'last_import_source_account_id')
     def _validate_params(self, key, param):

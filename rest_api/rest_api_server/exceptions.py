@@ -1013,3 +1013,13 @@ class Err(enum.Enum):
     OE0574 = [
         "The interval between dates must not exceed %s"
     ]
+    OE0575 = [
+        "Deactivation is not supported for \"%s\" cloud account type",
+        ['environment'],
+        []
+    ]
+    OE0576 = [
+        "Cloud account %s is inactive",
+        ['37fe1a3a-5bb1-49f2-8b5d-9c0e46ef2b11'],
+        []
+    ]

@@ -31,6 +31,7 @@ export type AlibabaConfigInput = {
 export type AlibabaDataSource = DataSourceInterface & {
   __typename?: "AlibabaDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<AlibabaConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -109,6 +110,7 @@ export type AwsConfig = {
 export type AwsDataSource = DataSourceInterface & {
   __typename?: "AwsDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<AwsConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -173,6 +175,7 @@ export type AzureSubscriptionConfigInput = {
 export type AzureSubscriptionDataSource = DataSourceInterface & {
   __typename?: "AzureSubscriptionDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<AzureSubscriptionConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -203,6 +206,7 @@ export type AzureTenantConfigInput = {
 export type AzureTenantDataSource = DataSourceInterface & {
   __typename?: "AzureTenantDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<AzureTenantConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -370,6 +374,7 @@ export type DataSourceDiscoveryInfos = {
 
 export type DataSourceInterface = {
   account_id?: Maybe<Scalars["String"]["output"]>;
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
   id?: Maybe<Scalars["String"]["output"]>;
@@ -416,6 +421,7 @@ export type DatabricksConfigInput = {
 export type DatabricksDataSource = DataSourceInterface & {
   __typename?: "DatabricksDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<DatabricksConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -450,6 +456,7 @@ export type EmployeeEmail = {
 export type EnvironmentDataSource = DataSourceInterface & {
   __typename?: "EnvironmentDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
   id: Scalars["String"]["output"];
@@ -508,6 +515,7 @@ export type FocusCredentialsInput = {
 export type FocusDataSource = DataSourceInterface & {
   __typename?: "FocusDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<FocusConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -551,6 +559,7 @@ export type GcpConfigInput = {
 export type GcpDataSource = DataSourceInterface & {
   __typename?: "GcpDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<GcpConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -601,6 +610,7 @@ export type GcpTenantConfigInput = {
 export type GcpTenantDataSource = DataSourceInterface & {
   __typename?: "GcpTenantDataSource";
   account_id?: Maybe<Scalars["String"]["output"]>;
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<GcpTenantConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -678,6 +688,7 @@ export type K8sConfigInput = {
 export type K8sDataSource = DataSourceInterface & {
   __typename?: "K8sDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<K8sConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -816,6 +827,7 @@ export type NebiusConfigInput = {
 export type NebiusDataSource = DataSourceInterface & {
   __typename?: "NebiusDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<NebiusConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -1051,6 +1063,7 @@ export type StripeSessionResult =
   | "subscription_reactivated";
 
 export type UpdateDataSourceInput = {
+  active?: InputMaybe<Scalars["Boolean"]["input"]>;
   alibabaConfig?: InputMaybe<AlibabaConfigInput>;
   autoImport?: InputMaybe<Scalars["Boolean"]["input"]>;
   awsAssumedRoleConfig?: InputMaybe<AwsAssumedRoleConfigInput>;
@@ -1379,6 +1392,7 @@ export type AlibabaDataSourceResolvers<
   ParentType extends ResolversParentTypes["AlibabaDataSource"] = ResolversParentTypes["AlibabaDataSource"],
 > = {
   account_id?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  active?: Resolver<Maybe<ResolversTypes["Boolean"]>, ParentType, ContextType>;
   config?: Resolver<Maybe<ResolversTypes["AlibabaConfig"]>, ParentType, ContextType>;
   created_at?: Resolver<Maybe<ResolversTypes["Int"]>, ParentType, ContextType>;
   details?: Resolver<Maybe<ResolversTypes["DataSourceDetails"]>, ParentType, ContextType>;
@@ -1420,6 +1434,7 @@ export type AwsDataSourceResolvers<
   ParentType extends ResolversParentTypes["AwsDataSource"] = ResolversParentTypes["AwsDataSource"],
 > = {
   account_id?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  active?: Resolver<Maybe<ResolversTypes["Boolean"]>, ParentType, ContextType>;
   config?: Resolver<Maybe<ResolversTypes["AwsConfig"]>, ParentType, ContextType>;
   created_at?: Resolver<Maybe<ResolversTypes["Int"]>, ParentType, ContextType>;
   details?: Resolver<Maybe<ResolversTypes["DataSourceDetails"]>, ParentType, ContextType>;
@@ -1456,6 +1471,7 @@ export type AzureSubscriptionDataSourceResolvers<
   ParentType extends ResolversParentTypes["AzureSubscriptionDataSource"] = ResolversParentTypes["AzureSubscriptionDataSource"],
 > = {
   account_id?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  active?: Resolver<Maybe<ResolversTypes["Boolean"]>, ParentType, ContextType>;
   config?: Resolver<Maybe<ResolversTypes["AzureSubscriptionConfig"]>, ParentType, ContextType>;
   created_at?: Resolver<Maybe<ResolversTypes["Int"]>, ParentType, ContextType>;
   details?: Resolver<Maybe<ResolversTypes["DataSourceDetails"]>, ParentType, ContextType>;
@@ -1485,6 +1501,7 @@ export type AzureTenantDataSourceResolvers<
   ParentType extends ResolversParentTypes["AzureTenantDataSource"] = ResolversParentTypes["AzureTenantDataSource"],
 > = {
   account_id?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  active?: Resolver<Maybe<ResolversTypes["Boolean"]>, ParentType, ContextType>;
   config?: Resolver<Maybe<ResolversTypes["AzureTenantConfig"]>, ParentType, ContextType>;
   created_at?: Resolver<Maybe<ResolversTypes["Int"]>, ParentType, ContextType>;
   details?: Resolver<Maybe<ResolversTypes["DataSourceDetails"]>, ParentType, ContextType>;
@@ -1596,6 +1613,7 @@ export type DatabricksDataSourceResolvers<
   ParentType extends ResolversParentTypes["DatabricksDataSource"] = ResolversParentTypes["DatabricksDataSource"],
 > = {
   account_id?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  active?: Resolver<Maybe<ResolversTypes["Boolean"]>, ParentType, ContextType>;
   config?: Resolver<Maybe<ResolversTypes["DatabricksConfig"]>, ParentType, ContextType>;
   created_at?: Resolver<Maybe<ResolversTypes["Int"]>, ParentType, ContextType>;
   details?: Resolver<Maybe<ResolversTypes["DataSourceDetails"]>, ParentType, ContextType>;
@@ -1637,6 +1655,7 @@ export type EnvironmentDataSourceResolvers<
   ParentType extends ResolversParentTypes["EnvironmentDataSource"] = ResolversParentTypes["EnvironmentDataSource"],
 > = {
   account_id?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  active?: Resolver<Maybe<ResolversTypes["Boolean"]>, ParentType, ContextType>;
   created_at?: Resolver<Maybe<ResolversTypes["Int"]>, ParentType, ContextType>;
   details?: Resolver<Maybe<ResolversTypes["DataSourceDetails"]>, ParentType, ContextType>;
   id?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
@@ -1690,6 +1709,7 @@ export type FocusDataSourceResolvers<
   ParentType extends ResolversParentTypes["FocusDataSource"] = ResolversParentTypes["FocusDataSource"],
 > = {
   account_id?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  active?: Resolver<Maybe<ResolversTypes["Boolean"]>, ParentType, ContextType>;
   config?: Resolver<Maybe<ResolversTypes["FocusConfig"]>, ParentType, ContextType>;
   created_at?: Resolver<Maybe<ResolversTypes["Int"]>, ParentType, ContextType>;
   details?: Resolver<Maybe<ResolversTypes["DataSourceDetails"]>, ParentType, ContextType>;
@@ -1728,6 +1748,7 @@ export type GcpDataSourceResolvers<
   ParentType extends ResolversParentTypes["GcpDataSource"] = ResolversParentTypes["GcpDataSource"],
 > = {
   account_id?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  active?: Resolver<Maybe<ResolversTypes["Boolean"]>, ParentType, ContextType>;
   config?: Resolver<Maybe<ResolversTypes["GcpConfig"]>, ParentType, ContextType>;
   created_at?: Resolver<Maybe<ResolversTypes["Int"]>, ParentType, ContextType>;
   details?: Resolver<Maybe<ResolversTypes["DataSourceDetails"]>, ParentType, ContextType>;
@@ -1775,6 +1796,7 @@ export type GcpTenantDataSourceResolvers<
   ParentType extends ResolversParentTypes["GcpTenantDataSource"] = ResolversParentTypes["GcpTenantDataSource"],
 > = {
   account_id?: Resolver<Maybe<ResolversTypes["String"]>, ParentType, ContextType>;
+  active?: Resolver<Maybe<ResolversTypes["Boolean"]>, ParentType, ContextType>;
   config?: Resolver<Maybe<ResolversTypes["GcpTenantConfig"]>, ParentType, ContextType>;
   created_at?: Resolver<Maybe<ResolversTypes["Int"]>, ParentType, ContextType>;
   details?: Resolver<Maybe<ResolversTypes["DataSourceDetails"]>, ParentType, ContextType>;
@@ -1862,6 +1884,7 @@ export type K8sDataSourceResolvers<
   ParentType extends ResolversParentTypes["K8sDataSource"] = ResolversParentTypes["K8sDataSource"],
 > = {
   account_id?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  active?: Resolver<Maybe<ResolversTypes["Boolean"]>, ParentType, ContextType>;
   config?: Resolver<Maybe<ResolversTypes["K8sConfig"]>, ParentType, ContextType>;
   created_at?: Resolver<Maybe<ResolversTypes["Int"]>, ParentType, ContextType>;
   details?: Resolver<Maybe<ResolversTypes["DataSourceDetails"]>, ParentType, ContextType>;
@@ -2002,6 +2025,7 @@ export type NebiusDataSourceResolvers<
   ParentType extends ResolversParentTypes["NebiusDataSource"] = ResolversParentTypes["NebiusDataSource"],
 > = {
   account_id?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  active?: Resolver<Maybe<ResolversTypes["Boolean"]>, ParentType, ContextType>;
   config?: Resolver<Maybe<ResolversTypes["NebiusConfig"]>, ParentType, ContextType>;
   created_at?: Resolver<Maybe<ResolversTypes["Int"]>, ParentType, ContextType>;
   details?: Resolver<Maybe<ResolversTypes["DataSourceDetails"]>, ParentType, ContextType>;

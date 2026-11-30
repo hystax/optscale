@@ -182,7 +182,8 @@ class ModuleBase(ServiceBase):
     def get_cloud_accounts(self, supported_cloud_types=None,
                            skip_cloud_accounts=None, only_type=False):
         _, response = self.rest_client.cloud_account_list(
-            self.organization_id, process_recommendations=True)
+            self.organization_id, process_recommendations=True,
+            only_active=True)
         cloud_accounts = response['cloud_accounts']
         cloud_account_map = {}
         for cloud_account in cloud_accounts:

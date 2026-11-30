@@ -495,6 +495,11 @@ class DiscoveryWorker:
                      'skipped due to disabled organization.', cloud_acc_id,
                      resource_type)
             return
+        if not config.get('active', True):
+            LOG.info('Discover of cloud account id %s for resource type %s is '
+                     'skipped due to inactive cloud account.', cloud_acc_id,
+                     resource_type)
+            return
         saver = self.new_resources_saver()
         try:
             resources_count, errors = self._discover_and_save(

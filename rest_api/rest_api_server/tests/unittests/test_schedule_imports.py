@@ -86,7 +86,8 @@ class TestScheduleImportsApi(TestApiBase):
                              "Priority should be 1...9")
 
     def _create_cloud_acc_object(self, import_period=None, auto_import=True,
-                                 config=None, org_id=None, cloud_type=CloudTypes.AWS_CNR):
+                                 config=None, org_id=None, cloud_type=CloudTypes.AWS_CNR,
+                                 active=True):
         if config is None:
             config = dict()
         if org_id is None:
@@ -102,7 +103,8 @@ class TestScheduleImportsApi(TestApiBase):
             organization_id=org_id,
             auto_import=auto_import,
             import_period=import_period,
-            type=cloud_type
+            type=cloud_type,
+            active=active
         )
         session.add(cloud_acc)
         session.commit()
@@ -126,6 +128,20 @@ class TestScheduleImportsApi(TestApiBase):
         self.assertEqual(len(ret['report_imports']), 1)
         self.assertEqual(
             ret['report_imports'][0]['cloud_account_id'], cloud_acc2)
+
+    def test_schedule_imports_skip_inactive(self):
+        cloud_acc = self._create_cloud_acc_object(import_period=0)
+        self._create_cloud_acc_object(import_period=0, active=False)
+        code, ret = self.client.schedule_import(0)
+        self.assertEqual(code, 201)
+        self.assertEqual([x['cloud_account_id'] for x in ret['report_imports']],
+                         [cloud_acc])
+
+    def test_schedule_imports_inactive_cloud_acc(self):
+        cloud_acc = self._create_cloud_acc_object(active=False)
+        code, ret = self.client.schedule_import(cloud_account_id=cloud_acc)
+        self.assertEqual(code, 424)
+        self.verify_error_code(ret, 'OE0576')
 
     def test_schedule_imports_org_id(self):
         self._create_cloud_acc_object(org_id=self.org_id)

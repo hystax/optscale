@@ -154,6 +154,27 @@ class TestObserver(TestApiBase):
             self.assertTrue(not resource.get('active'))
             self.assertTrue(not resource.get('shareable'))
 
+    def test_observe_inactive_cloud_account(self):
+        _, active_acc = self.create_cloud_account(
+            self.org_id, {**self.valid_aws_creds, 'name': 'active'},
+            account_id='active', auth_user_id=self.user_id)
+        active_instance = InstanceResource(
+            cloud_resource_id='i-active', cloud_account_id=active_acc['id'],
+            region='us-1', name='active', flavor='t1-tiny')
+        self.resource_discovery_call(self.instances + [active_instance])
+        self.client.cloud_account_update(self.cloud_acc_id, {'active': False})
+
+        inactive_acc_active_resources = {
+            'cloud_account_id': self.cloud_acc_id, 'active': True}
+        active_acc_active_resources = {
+            'cloud_account_id': active_acc['id'], 'active': True}
+
+        self.client.observe_resources(self.org_id)
+        self.assertEqual(self.resources_collection.count_documents(
+            inactive_acc_active_resources), 0)
+        self.assertEqual(self.resources_collection.count_documents(
+            active_acc_active_resources), 1)
+
     def test_observe_newly_discovered_resources(self):
         rule_1 = {'id': str(uuid.uuid4()), 'name': 'rule1',
                   'pool_name': self.pool_name, 'pool_id': self.org['pool_id']}

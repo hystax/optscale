@@ -1,5 +1,6 @@
 import CloudDownloadOutlinedIcon from "@mui/icons-material/CloudDownloadOutlined";
 import PowerOffOutlinedIcon from "@mui/icons-material/PowerOffOutlined";
+import PowerSettingsNewOutlinedIcon from "@mui/icons-material/PowerSettingsNewOutlined";
 import SettingsIcon from "@mui/icons-material/Settings";
 import { Link } from "@mui/material";
 import Grid from "@mui/material/Grid";
@@ -8,8 +9,10 @@ import { Link as RouterLink } from "react-router-dom";
 import ActionBar from "components/ActionBar";
 import AdvancedDataSourceDetails from "components/AdvancedDataSourceDetails";
 import DataSourceDetails from "components/DataSourceDetails";
+import InlineSeverityAlert from "components/InlineSeverityAlert";
 import PageContentWrapper from "components/PageContentWrapper";
 import {
+  DeactivateDataSourceModal,
   DisconnectCloudAccountModal,
   UpdateDataSourceCredentialsModal,
   EditFocusMappingModal,
@@ -55,7 +58,19 @@ const {
   PRICING: PRICING_TAB,
 } = CLOUD_ACCOUNT_DETAILS_PAGE_TABS;
 
-const PageActionBar = ({ id, type, parentId, name, config, lastImportAt, isLoading }) => {
+const PageActionBar = ({
+  id,
+  type,
+  parentId,
+  name,
+  config,
+  lastImportAt,
+  isActive,
+  isInactive,
+  onActivate,
+  isActivateLoading,
+  isLoading,
+}) => {
   const openSideModal = useOpenSideModal();
 
   // TODO: initial values from useDataSources are default ones, which means logo is empty, Icon is null, JSX error in console.
@@ -81,16 +96,31 @@ const PageActionBar = ({ id, type, parentId, name, config, lastImportAt, isLoadi
           isLoading,
           action: () => openSideModal(DataSourceBillingReimportModal, { name, id, type, config }),
           requiredActions: ["MANAGE_CLOUD_CREDENTIALS"],
-          disabled: !hasPreviousImport,
+          disabled: !hasPreviousImport || isInactive,
           tooltip: {
-            show: !hasPreviousImport,
-            value: <FormattedMessage id="dataSourceNoBillingReportsProcessedYet" />,
+            show: !hasPreviousImport || isInactive,
+            value: (
+              <FormattedMessage id={isInactive ? "dataSourceInactiveDescription" : "dataSourceNoBillingReportsProcessedYet"} />
+            ),
           },
         }),
       };
     };
 
     return [
+      {
+        show: isInactive,
+        getItem: () => ({
+          key: "cloudAccountDetails-activate",
+          icon: <PowerSettingsNewOutlinedIcon fontSize="small" />,
+          messageId: "activate",
+          dataTestId: "btn_activate_data_source",
+          type: "button",
+          isLoading: isLoading || isActivateLoading,
+          action: onActivate,
+          requiredActions: ["MANAGE_CLOUD_CREDENTIALS"],
+        }),
+      },
       {
         show: type === KUBERNETES_CNR,
         getItem: () => ({
@@ -152,6 +182,20 @@ const PageActionBar = ({ id, type, parentId, name, config, lastImportAt, isLoadi
         }),
       },
       getBillingReimportButton(),
+      {
+        // undefined while loading, so the button appears only for loaded active data sources
+        show: isActive && type !== ENVIRONMENT,
+        getItem: () => ({
+          key: "cloudAccountDetails-deactivate",
+          icon: <PowerSettingsNewOutlinedIcon fontSize="small" />,
+          messageId: "deactivate",
+          dataTestId: "btn_open_deactivate_data_source_modal",
+          type: "button",
+          isLoading,
+          action: () => openSideModal(DeactivateDataSourceModal, { name, id }),
+          requiredActions: ["MANAGE_CLOUD_CREDENTIALS"],
+        }),
+      },
       {
         show: type !== ENVIRONMENT,
         getItem: () => ({
@@ -359,7 +403,7 @@ const Tabs = ({
   );
 };
 
-const CloudAccountDetails = ({ data = {}, isLoading = false }) => {
+const CloudAccountDetails = ({ data = {}, isLoading = false, onActivate, isActivateLoading = false }) => {
   const {
     id,
     name = "",
@@ -375,6 +419,7 @@ const CloudAccountDetails = ({ data = {}, isLoading = false }) => {
     last_getting_metric_attempt_error: lastGettingMetricAttemptError,
     last_import_source_id: lastImportSourceId,
     last_import_source_account_id: lastImportSourceAccountId,
+    active,
     details = {},
     config = {},
   } = data;
@@ -392,6 +437,9 @@ const CloudAccountDetails = ({ data = {}, isLoading = false }) => {
     discovery_infos: discoveryInfos,
   } = { ...details, ...childrenDetails };
 
+  // undefined while loading
+  const isInactive = active === false;
+
   const isTenant = [AZURE_TENANT, GCP_TENANT].includes(type);
   const isChildSubscription = Boolean(parentId);
   const isSubscription = !isTenant && !isChildSubscription;
@@ -405,10 +453,23 @@ const CloudAccountDetails = ({ data = {}, isLoading = false }) => {
         parentId={parentId}
         config={config}
         lastImportAt={lastImportAt}
+        isActive={active === true}
+        isInactive={isInactive}
+        onActivate={onActivate}
+        isActivateLoading={isActivateLoading}
         isLoading={isLoading}
       />
       <PageContentWrapper>
         <Grid container spacing={SPACING_2}>
+          {isInactive && (
+            <Grid item xs={12}>
+              <InlineSeverityAlert
+                severity="warning"
+                messageId="dataSourceInactiveDescription"
+                messageDataTestId="alert_data_source_inactive"
+              />
+            </Grid>
+          )}
           <Grid item>
             <Summary
               lastMonthCost={round(lastMonthCost, 2)}

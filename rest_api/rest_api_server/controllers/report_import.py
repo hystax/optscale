@@ -179,6 +179,7 @@ class ReportImportScheduleController(ReportImportBaseController):
                 CloudAccount.organization_id.in_(org_subq),
                 CloudAccount.deleted.is_(False),
                 CloudAccount.auto_import == true(),
+                CloudAccount.active == true(),
                 CloudAccount.import_period == import_period,
             )
         else:
@@ -261,6 +262,10 @@ class ReportImportScheduleController(ReportImportBaseController):
 
         result = []
         for ca in cloud_accounts:
+            if not ca.active:
+                if ca.id == cloud_account_id:
+                    raise FailedDependency(Err.OE0576, [ca.id])
+                continue
             if ca.type == CloudTypes.AWS_CNR:
                 decoded_cfg = ca.decoded_config
                 if decoded_cfg.get('linked', False):

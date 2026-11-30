@@ -50,6 +50,12 @@ class RawWorker(BaseWorker):
         _, import_dict = rest_cl.report_import_get(report_import_id)
         cloud_acc_id = import_dict['cloud_account_id']
         _, ca = rest_cl.cloud_account_get(cloud_acc_id)
+        if self.should_skip_inactive_account_import(ca, import_dict):
+            rest_cl.report_import_update(report_import_id, {
+                'state': 'failed',
+                'state_reason': 'Import cancelled due to inactive cloud '
+                                'account: %s' % cloud_acc_id})
+            return True
 
         import_dict['import_from'] = task.get('import_from')
         import_dict['import_to'] = task.get('import_to')
@@ -73,7 +79,9 @@ class RawWorker(BaseWorker):
             with throttle:
                 self._run(task, importer, cloud_acc_id, recalculate)
         except Exception as exc:
-            self.fail_import(rest_cl, report_import_id, ca, importer, exc)
+            if self.fail_import(
+                    rest_cl, report_import_id, ca, importer, exc):
+                return True
             raise
         return True
 

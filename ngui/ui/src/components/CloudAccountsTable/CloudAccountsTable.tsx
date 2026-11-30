@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
 import ErrorOutlineOutlinedIcon from "@mui/icons-material/ErrorOutlineOutlined";
+import StopCircleOutlinedIcon from "@mui/icons-material/StopCircleOutlined";
 import { Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { FormattedMessage } from "react-intl";
@@ -69,6 +70,7 @@ const NameCell = ({
       last_import_attempt_error: lastImportAttemptError,
       last_import_source_id: lastImportSourceId,
       last_import_source_account_id: lastImportSourceAccountId,
+      active,
       children,
       isMasterAwsAccount,
     },
@@ -86,21 +88,38 @@ const NameCell = ({
   const isLinkedAwsAccount = type === AWS_CNR && config?.linked;
 
   const captions = [
-    importStatus === BILLING_IMPORT_STATUS.ERROR && {
-      key: "import_failed",
+    active === false && {
+      key: "inactive",
       node: (
         <Typography component="div" variant="caption">
-          <Tooltip title={lastImportAttemptError}>
+          <Tooltip title={<FormattedMessage id="dataSourceInactiveDescription" />}>
             <span>
               <IconLabel
-                icon={<ErrorOutlineOutlinedIcon fontSize="inherit" color="error" />}
-                label={<FormattedMessage id="billingImportFailed" />}
+                icon={<StopCircleOutlinedIcon fontSize="inherit" color="warning" />}
+                label={<FormattedMessage id="inactive" />}
               />
             </span>
           </Tooltip>
         </Typography>
       ),
     },
+    // the import error of an inactive data source is the reason it was deactivated, "inactive" caption covers it
+    active !== false &&
+      importStatus === BILLING_IMPORT_STATUS.ERROR && {
+        key: "import_failed",
+        node: (
+          <Typography component="div" variant="caption">
+            <Tooltip title={lastImportAttemptError}>
+              <span>
+                <IconLabel
+                  icon={<ErrorOutlineOutlinedIcon fontSize="inherit" color="error" />}
+                  label={<FormattedMessage id="billingImportFailed" />}
+                />
+              </span>
+            </Tooltip>
+          </Typography>
+        ),
+      },
     isLinkedAwsAccount && {
       key: "last_import_from",
       node: (

@@ -158,6 +158,7 @@ query CurrentEmployee($organizationId: ID!) {
 query DataSources($organizationId: ID!) {
   dataSources(organizationId: $organizationId) {
     account_id
+    active
     created_at
     id
     last_getting_metric_attempt_at
@@ -191,6 +192,7 @@ query DataSources($organizationId: ID!) {
 query DataSource($dataSourceId: ID!, $requestParams: DataSourceRequestParams) {
   dataSource(dataSourceId: $dataSourceId, requestParams: $requestParams) {
     account_id
+    active
     created_at
     id
     last_getting_metric_attempt_at
@@ -343,6 +345,7 @@ mutation UpdateDataSource($dataSourceId: ID!, $params: UpdateDataSourceInput!) {
   updateDataSource(dataSourceId: $dataSourceId, params: $params) {
     id
     name
+    active
     ...AwsDataSourceConfigFragment
     ...AzureTenantDataSourceConfigFragment
     ...AzureSubscriptionDataSourceConfigFragment

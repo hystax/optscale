@@ -56,6 +56,12 @@ class OrchestratorWorker(BaseWorker):
             self._cancel_import(report_import_id, import_dict, reason,
                                 config_cl, rest_cl, mongo_cl)
             return False
+        if self.should_skip_inactive_account_import(ca, import_dict):
+            reason = ('Import cancelled due to inactive cloud account: %s'
+                      % cloud_acc_id)
+            self._cancel_import(report_import_id, import_dict, reason,
+                                config_cl, rest_cl, mongo_cl)
+            return False
 
         # added lock for heartbeats. Now we should return true
         with self._active_lock:
@@ -93,7 +99,9 @@ class OrchestratorWorker(BaseWorker):
                 if importer is None:
                     importer = BaseReportImporter(
                         **{**importer_params, 'detect_period_start': False})
-                self.fail_import(rest_cl, report_import_id, ca, importer, exc)
+                if self.fail_import(
+                        rest_cl, report_import_id, ca, importer, exc):
+                    return True
                 raise
             finally:
                 if isinstance(importer, CSVBaseReportImporter):

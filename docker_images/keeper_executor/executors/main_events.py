@@ -22,6 +22,7 @@ class MainEventExecutor(BaseEventExecutor):
             'cloud_account_created': Events.N0066,
             'cloud_account_updated': Events.N0067,
             'cloud_account_deleted': Events.N0068,
+            'cloud_account_deactivated': Events.N0164,
             'report_import_completed': Events.N0069,
             'report_import_failed': Events.N0070,
             'report_import_throttled': Events.N0163,

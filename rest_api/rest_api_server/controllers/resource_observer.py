@@ -61,6 +61,22 @@ class ResourceObserverController(BaseController, MongoMixin):
                 )
         return list(resources_.values())
 
+    def _clear_inactive_accounts_flags(self, cloud_account_ids):
+        """Resources of inactive cloud accounts are not tracked anymore.
+        Includes resources written by discovery started before deactivation.
+        Returns deactivated shareable resources"""
+        if not cloud_account_ids:
+            return []
+        active_filter = {'cloud_account_id': {'$in': cloud_account_ids},
+                         'active': True}
+        # only shareable ones are processed further
+        shareable = list(self.resources_collection.find(
+            {**active_filter, 'shareable': True}, ['pool_id', 'shareable']))
+        self.resources_collection.update_many(
+            filter=active_filter,
+            update={'$unset': {'active': 1, 'shareable': 1}})
+        return shareable
+
     def _clear_clusters_active_flags(self, cluster_ids, organization_id):
         res = self.resources_collection.find({
             '_id': {'$nin': cluster_ids},
@@ -83,7 +99,11 @@ class ResourceObserverController(BaseController, MongoMixin):
             raise NotFoundException(
                 Err.OE0002, [Organization.__name__, organization_id])
         cloud_accounts_map = {}
+        inactive_cloud_account_ids = []
         for cloud_account in self._get_cloud_accounts(organization_id):
+            if not cloud_account.active:
+                inactive_cloud_account_ids.append(cloud_account.id)
+                continue
             if cloud_account.type in [
                 CloudTypes.AZURE_TENANT, CloudTypes.GCP_TENANT
             ]:
@@ -97,19 +117,23 @@ class ResourceObserverController(BaseController, MongoMixin):
                 continue
             cloud_accounts_map[cloud_account.id] = cloud_account
         cloud_account_ids = list(cloud_accounts_map.keys())
-        if not cloud_account_ids:
+        if not cloud_account_ids and not inactive_cloud_account_ids:
             return
         discover_controller = CloudResourceDiscover(
             self.session, self._config, self.token)
         cluster_ids = set()
         all_resources = []
-        inactive_res = []
+        inactive_res = self._clear_inactive_accounts_flags(
+            inactive_cloud_account_ids)
         for rss_type in ResourceTypes.objects():
             cloud_acc_id_res_ids = {x: [] for x in cloud_account_ids}
             resources = discover_controller.try_load_from_cache(
                 organization_id, rss_type, {}, {}, None)
             resources_ids = []
             for r in resources:
+                if r.cloud_account_id not in cloud_acc_id_res_ids:
+                    # inactive cloud account, resources are cleared above
+                    continue
                 resources_ids.append(r.resource_id)
                 all_resources.append(r)
                 if r.cluster_id is not None:

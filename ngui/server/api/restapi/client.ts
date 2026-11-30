@@ -117,6 +117,7 @@ class RestApiClient extends BaseClient {
       body: JSON.stringify({
         name: params.name,
         last_import_at: params.lastImportAt,
+        active: params.active,
         config: {
           ...params.awsRootConfig,
           ...params.awsLinkedConfig,

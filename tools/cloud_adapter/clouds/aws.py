@@ -26,7 +26,8 @@ from retrying import retry
 from tools.cloud_adapter.exceptions import *
 from tools.cloud_adapter.clouds.base import S3CloudMixin, new_core_session
 from tools.cloud_adapter.model import *
-from tools.cloud_adapter.utils import CloudParameter, gbs_to_bytes
+from tools.cloud_adapter.utils import (
+    CloudParameter, gbs_to_bytes, convert_errors)
 from tools.cloud_adapter.templates import AwsTemplates
 
 LOG = logging.getLogger(__name__)
@@ -77,6 +78,21 @@ THROTTLE_ERROR_CODES = {
     'RequestLimitExceeded', 'Throttling', 'ThrottlingException',
     'TooManyRequestsException', 'ProvisionedThroughputExceededException',
 }
+
+DATA_SOURCE_NOT_FOUND_CODES = {'NoSuchBucket'}
+INVALID_CREDENTIALS_CODES = {'InvalidAccessKeyId', 'InvalidClientTokenId'}
+
+
+def _convert_error(exc):
+    if not isinstance(exc, ClientError):
+        return None
+    code = exc.response.get('Error', {}).get('Code')
+    if code in DATA_SOURCE_NOT_FOUND_CODES:
+        return DataSourceNotFoundException(str(exc))
+    if code in INVALID_CREDENTIALS_CODES:
+        return InvalidCredentialsException(str(exc))
+    return None
+
 
 TIER_STORAGE_TYPE_MAP = {
     "STANDARD": "StandardStorage",
@@ -1257,6 +1273,7 @@ class Aws(S3CloudMixin):
                 result['Contents'].extend(last_objects_map.values())
         return result
 
+    @convert_errors(_convert_error)
     def get_report_files(self):
         bucket_name = self.config['bucket_name']
         prefix = self.config.get('bucket_prefix', DEFAULT_BUCKET_PREFIX)
@@ -1330,6 +1347,7 @@ class Aws(S3CloudMixin):
         return '{0}{1}01-{2}{3}01'.format(year, f'{month:02d}',
                                           next_year, f'{next_month:02d}')
 
+    @convert_errors(_convert_error)
     def download_report_file(self, report_name, file_obj):
         self.s3.download_fileobj(
             self.config['bucket_name'], report_name, file_obj)

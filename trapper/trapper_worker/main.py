@@ -41,9 +41,17 @@ class TrafficProcessingWorker(ConsumerMixin):
         return [consumer(queues=[TASK_QUEUE], accept=['json'],
                          callbacks=[self.process_task], prefetch_count=10)]
 
+    def is_active(self, cloud_account_id):
+        _, cloud_account = self.rest_cl.cloud_account_get(cloud_account_id)
+        return cloud_account.get('active', True)
+
     def process_traffic(self, cloud_account_id, cloud_type):
         module = ProcessorFactory.get_module(cloud_type, self.config_cl)
         if not module:
+            return
+        if not self.is_active(cloud_account_id):
+            LOG.info('Cloud account %s is inactive, skipping',
+                     cloud_account_id)
             return
         _, resp = self.rest_cl.traffic_processing_task_list(cloud_account_id)
         tasks = resp['traffic_processing_tasks']

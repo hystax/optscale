@@ -18,6 +18,10 @@ class AuthorizationException(CloudAdapterBaseException):
     pass
 
 
+class InvalidCredentialsException(AuthorizationException):
+    """Credentials are invalid for good: deleted, expired, disabled"""
+
+
 class InvalidParameterException(CloudAdapterBaseException):
     pass
 
@@ -34,7 +38,11 @@ class CloudSettingNotSupported(CloudAdapterBaseException):
     pass
 
 
-class BucketNotFoundException(CloudAdapterBaseException):
+class DataSourceNotFoundException(CloudAdapterBaseException):
+    """The source of the cloud data (subscription, bucket, etc.) is gone"""
+
+
+class BucketNotFoundException(DataSourceNotFoundException):
     pass
 
 

@@ -15,6 +15,7 @@ import CreateOrganizationOptionModal from "./CreateOrganizationOptionModal";
 import CreateResourcePerspectiveModal from "./CreateResourcePerspectiveModal";
 import CreateS3DuplicateFinderCheckModal from "./CreateS3DuplicateFinderCheckModal";
 import DataSourceBillingReimportModal from "./DataSourceBillingReimportModal";
+import DeactivateDataSourceModal from "./DeactivateDataSourceModal";
 import DeleteAssignmentRuleModal from "./DeleteAssignmentRuleModal";
 import DeleteBIExportModal from "./DeleteBIExportModal";
 import DeleteClusterTypeModal from "./DeleteClusterTypeModal";
@@ -84,6 +85,7 @@ export {
   ConnectGoogleCalendarModal,
   SlackIntegrationModal,
   DisconnectCloudAccountModal,
+  DeactivateDataSourceModal,
   UpdateCostModelModal,
   DeletePoolModal,
   ShareSettingsModal,

@@ -188,6 +188,10 @@ class MetricsProcessor(object):
         now = utcnow()
         _, cloud_account = self.rest_client.cloud_account_get(
             self.cloud_account_id)
+        if not cloud_account.get('active', True):
+            LOG.info('Cloud account %s is inactive, skipping',
+                     self.cloud_account_id)
+            return []
         start_period = now - timedelta(days=30)
         start_period = start_period.replace(minute=0, second=0, microsecond=0)
         cloud_func_map = {

@@ -44,7 +44,8 @@ def get_cloud_account_map(config_client):
     cloud_account_map = {}
     for org_id in list(map(lambda x: x['id'], response['organizations'])):
         try:
-            _, cloud_accounts = rest_cl.cloud_account_list(org_id)
+            _, cloud_accounts = rest_cl.cloud_account_list(
+                org_id, only_active=True)
         except requests.exceptions.HTTPError as ex:
             LOG.error('Failed to publish tasks for org %s: %s', org_id, str(ex))
             continue

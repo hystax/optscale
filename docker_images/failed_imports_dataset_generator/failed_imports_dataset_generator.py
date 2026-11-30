@@ -107,6 +107,7 @@ def _get_failed_cloud_accounts(mydb):
             FROM cloudaccount
             WHERE deleted_at=0
                 AND auto_import=true
+                AND active=true
                 AND last_import_at<{import_dt}
                 AND last_import_attempt_at>={import_dt}
         ) AS ca_t
