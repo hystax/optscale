@@ -1,7 +1,5 @@
 import json
 import logging
-import os
-from datetime import UTC, datetime
 
 import boto3
 from boto3.session import Config as BotoConfig
@@ -87,19 +85,14 @@ class MainProcessor:
 
     def download_and_perform_email(self, task, cleanup_on_fail=True):
         bucket, filename = task["download_url"].split("/")
-        report_path = "task_%s" % int(datetime.now(tz=UTC).timestamp())
-        LOG.info("loading %s from %s", bucket, filename)
+        LOG.info("loading %s from %s", filename, bucket)
         task_complete = False
         try:
-            with open(report_path, "wb") as f_report:
-                self.s3_client.download_fileobj(bucket, filename, f_report)
-            with open(report_path) as f_in:
-                res = json.load(f_in)
-                self.perform_email(res)
-                task_complete = True
+            response = self.s3_client.get_object(Bucket=bucket, Key=filename)
+            report = json.loads(response["Body"].read())
+            self.perform_email(report)
+            task_complete = True
         finally:
-            if os.path.exists(report_path):
-                os.remove(report_path)
             if task_complete or cleanup_on_fail:
                 self.s3_client.delete_object(Bucket=bucket, Key=filename)
 
