@@ -312,9 +312,11 @@ class Alibaba(CloudBase):
 
     @staticmethod
     def _exclude_closed_regions(regions):
-        # 'ap-south-1', 'ap-southeast-2' regions are closed, but they still
-        # remains in regions list, let's exclude them
-        closed_regions = ['ap-south-1', 'ap-southeast-2']
+        # 'ap-south-1', 'ap-southeast-2', 'cn-fuzhou', 'cn-nanjing' regions
+        # are closed, but they still remains in regions list, let's exclude
+        # them
+        closed_regions = ['ap-south-1', 'ap-southeast-2', 'cn-fuzhou',
+                          'cn-nanjing']
         return [x for x in regions if x['RegionId'] not in closed_regions]
 
     def _list_region_details(self):
