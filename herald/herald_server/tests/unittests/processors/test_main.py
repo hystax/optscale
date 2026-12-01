@@ -78,3 +78,13 @@ def test_download_and_perform_email_failure_deletes_report_only_on_last_attempt(
         processor.download_and_perform_email({"download_url": f"{BUCKET}/task_a"}, cleanup_on_fail=cleanup_on_fail)
 
     assert s3_client.delete_object.call_count == expected_deletes
+
+
+def test_process_task_acks_task_that_fails_to_process(processor, mocker):
+    mocker.patch.object(MainProcessor, "close_session", autospec=True)
+    ack_callback = mocker.Mock()
+
+    with pytest.raises(AttributeError):
+        processor.process_task(b"not json", ack_callback)
+
+    ack_callback.assert_called_once_with()

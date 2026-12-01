@@ -117,5 +117,5 @@ class MainProcessor:
             else:
                 LOG.info("no retry attempts left, dropping task %s", task)
         finally:
+            ack_callback()
             self.close_session()
-        ack_callback()
