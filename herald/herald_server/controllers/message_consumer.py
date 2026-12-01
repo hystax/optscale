@@ -5,7 +5,7 @@ import pika
 from pika.adapters.tornado_connection import TornadoConnection
 from tornado.concurrent import run_on_executor
 
-from herald.herald_server.utils import tp_executor
+from herald.herald_server.utils import EXECUTOR_THREADS, tp_executor
 
 LOG = logging.getLogger(__name__)
 
@@ -76,7 +76,15 @@ class Consumer:
     def on_channel_open(self, channel):
         LOG.info("Channel opened")
         self._channel = channel
+        channel.add_on_close_callback(self.on_channel_closed)
         self.setup_dlx_exchange()
+
+    def on_channel_closed(self, channel, reason):
+        LOG.warning("Channel closed: (%s)", reason)
+        if channel is self._channel:
+            self._channel = None
+        if self._connection.is_open:
+            self._connection.close()
 
     def setup_dlx_exchange(self):
         LOG.info("Declaring exchange %s", self.dlx_exchange)
@@ -115,20 +123,25 @@ class Consumer:
         self.start_consuming()
 
     def start_consuming(self):
+        LOG.info("Limiting unacknowledged messages to %d", EXECUTOR_THREADS)
+        self._channel.basic_qos(prefetch_count=EXECUTOR_THREADS, callback=self.on_basic_qos_ok)
+
+    def on_basic_qos_ok(self, unused_frame):
         LOG.info("Starting consuming")
         self._consumer_tag = self._channel.basic_consume(self.queue, self.on_message)
 
     @run_on_executor
-    def on_message(self, unused_channel, basic_deliver, properties, body, callback=None):
+    def on_message(self, channel, basic_deliver, properties, body):
         def ack_this_message():
-            self.acknowledge_message(basic_deliver.delivery_tag)
+            self._connection.ioloop.add_callback(self.acknowledge_message, channel, basic_deliver.delivery_tag)
 
         self.consume_callback(body, ack_this_message)
-        if callback:
-            callback(None)
 
-    def acknowledge_message(self, delivery_tag):
-        self._channel.basic_ack(delivery_tag)
+    def acknowledge_message(self, channel, delivery_tag):
+        if channel is not self._channel or not channel.is_open:
+            LOG.warning("Dropping ack %s from a closed channel, RabbitMQ will redeliver the message", delivery_tag)
+            return
+        channel.basic_ack(delivery_tag)
 
     def run(self, consume_callback):
         LOG.info("Launching consumer")
@@ -137,15 +150,14 @@ class Consumer:
         self._connection.ioloop.start()
 
     def _publish_message(self, message, queue):
-        if self._channel is None:
-            # connection not available
+        if self._channel is None or not self._channel.is_open:
             LOG.error("Failed to publish message. Rabbit connection not available")
             return
 
         self._channel.basic_publish("", queue, json.dumps(message), properties=pika.BasicProperties(delivery_mode=2))
 
     def publish_message(self, message):
-        self._publish_message(message, self.queue)
+        self._connection.ioloop.add_callback(self._publish_message, message, self.queue)
 
     def publish_delayed_message(self, message):
-        self._publish_message(message, self.delayed_queue)
+        self._connection.ioloop.add_callback(self._publish_message, message, self.delayed_queue)
