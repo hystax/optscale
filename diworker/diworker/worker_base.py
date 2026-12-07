@@ -113,6 +113,15 @@ class BaseWorker(ConsumerMixin):
         return int(self.diworker_settings.get(
             'max_report_imports_workers', DEFAULT_MAX_WORKERS))
 
+    @staticmethod
+    def should_skip_inactive_account_import(cloud_account, report_import):
+        """The cloud account is inactive and the import requires cloud access.
+        Uploaded files and recalculations don't touch the cloud, so they are
+        allowed"""
+        return (not cloud_account.get('active', True) and
+                not report_import.get('import_file') and
+                not report_import.get('is_recalculation'))
+
     def _heartbeat(self, config_params):
         config_cl = self.get_config_cl(config_params)
         rest_cl = self.get_rest_cl(config_cl)
@@ -198,16 +207,23 @@ class BaseWorker(ConsumerMixin):
 
     def fail_import(self, rest_cl, report_import_id, cloud_account, importer,
                     exc):
+        """Returns True if the cloud account was deactivated"""
         try:
             if hasattr(exc, 'details'):
                 LOG.error('Mongo exception details: %s', exc.details)
             now = int(time.time())
             rest_cl.report_import_update(report_import_id, {
                 'state': 'failed', 'state_reason': str(exc)})
+            if importer.should_deactivate(exc):
+                LOG.warning('Deactivating cloud account %s: %s',
+                            importer.cloud_acc_id, str(exc))
+                importer.deactivate_cloud_account(now, str(exc))
+                return True
             importer.update_cloud_import_attempt(now, str(exc))
             self.send_report_failed_email(
                 cloud_account, cloud_account.get('last_import_attempt_at', 0),
                 now, is_throttled=_is_rate_limit_exc(exc))
+            return False
         finally:
             self.remove_import_file(importer)
 

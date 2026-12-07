@@ -178,6 +178,11 @@ class CloudAccountAsyncCollectionHandler(BaseAsyncCollectionHandler,
             type: boolean
             description: Show only cloud accounts with enabled recommendations
             required: false
+        -   name: only_active
+            in: query
+            type: boolean
+            description: Show only active cloud accounts
+            required: false
         responses:
             200:
                 description: Cloud accounts list
@@ -256,6 +261,12 @@ class CloudAccountAsyncCollectionHandler(BaseAsyncCollectionHandler,
                                     process_recommendations:
                                         type: boolean
                                         description: Is recommendations enabled? Default is True
+                                    active:
+                                        type: boolean
+                                        description: |
+                                            Is cloud account active? Inactive
+                                            cloud accounts are not imported,
+                                            discovered, etc. Default is True
                                     last_import_attempt_at:
                                         type: integer
                                         description: UTC timestamp of last data import attempt
@@ -314,6 +325,9 @@ class CloudAccountAsyncCollectionHandler(BaseAsyncCollectionHandler,
         process_recommendations = self.get_arg('process_recommendations', bool)
         if process_recommendations is not None:
             params['process_recommendations'] = process_recommendations
+        only_active = self.get_arg('only_active', bool)
+        if only_active is not None:
+            params['only_active'] = only_active
 
         res = await run_task(self.controller.list, **params)
         cloud_acc_dict = {'cloud_accounts': res}
@@ -411,6 +425,12 @@ class CloudAccountAsyncItemHandler(BaseAsyncItemHandler, BaseAuthHandler,
                         process_recommendations:
                             type: boolean
                             description: Is recommendations enabled? Default is True
+                        active:
+                            type: boolean
+                            description: |
+                                Is cloud account active? Inactive cloud
+                                accounts are not imported, discovered, etc.
+                                Default is True
                         last_import_attempt_at:
                             type: integer
                             description: UTC timestamp of last data import attempt
@@ -592,6 +612,13 @@ class CloudAccountAsyncItemHandler(BaseAsyncItemHandler, BaseAuthHandler,
                     auto_import:
                         type: boolean
                         description: Is automatic import enabled?
+                    active:
+                        type: boolean
+                        description: |
+                            Is cloud account active? Inactive cloud accounts
+                            keep their data but are not imported, discovered,
+                            etc. Their resources are marked as inactive by
+                            resource observer
         responses:
             200: {description: Success (returns modified object)}
             400:
@@ -612,6 +639,7 @@ class CloudAccountAsyncItemHandler(BaseAsyncItemHandler, BaseAuthHandler,
                     - OE0449: Parameter of cloud account can\'t be changed
                     - OE0559: Parameter date should be between a month and a year ago
                     - OE0560: Changing import dates is not supported for cloud account type
+                    - OE0575: Deactivation is not supported for cloud account type
             401:
                 description: |
                     Unauthorized:

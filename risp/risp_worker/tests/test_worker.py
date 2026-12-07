@@ -44,6 +44,8 @@ class TestRISPWorker(unittest.TestCase):
               'RispProcessorBase.rest_cl',
               new_callable=PropertyMock).start()
         self.worker.rest_cl.risp_processing_task_list = MagicMock()
+        self.worker.rest_cl.cloud_account_get = MagicMock(
+            return_value=(200, {'active': True}))
 
     def mock_ri_sp_ch_expenses(self, ri_sp_rows=None):
         if not ri_sp_rows:
@@ -166,6 +168,17 @@ class TestRISPWorker(unittest.TestCase):
             self.worker._process_task(self.task_body)
         except Exception as e:
             self.assertIsInstance(e, ValueError)
+        self.insert_ch_exp_m.assert_not_called()
+
+    def test_inactive_cloud_account(self):
+        self.mock_valid_risp_task()
+        self.worker.rest_cl.cloud_account_get.return_value = (
+            200, {'active': False})
+        self.worker.rest_cl.risp_processing_task_delete = MagicMock()
+        # process_task swallows exceptions, call the inner method instead
+        self.worker._process_task(self.task_body)
+        self.worker.rest_cl.risp_processing_task_list.assert_not_called()
+        self.worker.rest_cl.risp_processing_task_delete.assert_not_called()
         self.insert_ch_exp_m.assert_not_called()
 
     def test_no_ri_sp_expenses(self):

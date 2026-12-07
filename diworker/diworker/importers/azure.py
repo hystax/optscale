@@ -40,6 +40,10 @@ REGION_NAMES = {
 
 
 class AzureImporterBase(BaseReportImporter):
+    def has_shared_credentials(self):
+        # tenant subscriptions use the tenant credentials
+        return bool(self.cloud_acc.get('parent_id'))
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         resource_type_map = {
@@ -453,14 +457,7 @@ class AzureApiImporter(AzureImporterBase):
         elif import_scheme == ExpenseImportScheme.raw_usage.value:
             # TODO: it's better to cache prices somewhere in DB
             LOG.info('Downloading PayAsYouGo prices')
-            try:
-                prices = self.cloud_adapter.get_public_prices()
-            except AzureConsumptionException as exc:
-                code = getattr(exc.error, 'code', None)
-                if code == 'SubscriptionNotFound':
-                    raise AzureResourceNotFoundError(getattr(exc.error, 'message', str(exc)))
-                else:
-                    raise exc
+            prices = self.cloud_adapter.get_public_prices()
             LOG.info('Fetched %s price entries', len(prices))
             self._load_raw_usage_data(prices)
         elif import_scheme == ExpenseImportScheme.partner_raw_usage.value:
@@ -559,9 +556,6 @@ class AzureApiImporter(AzureImporterBase):
                         self.update_raw_records(chunk)
                         chunk = []
             except AzureConsumptionException as exc:
-                code = getattr(exc.error, 'code', None)
-                if code == 'SubscriptionNotFound':
-                    raise AzureResourceNotFoundError(getattr(exc.error, 'message', str(exc)))
                 error_message = str(exc)
                 if 'Unknown error' in error_message:
                     LOG.error('No ready reports yet in cloud for %s. Will '

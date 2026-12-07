@@ -398,3 +398,9 @@ class Events(enum.Enum):
         ["object_name", "cloud_account_id", "error_reason"],
         "WARNING"
     ]
+    N0164 = [
+        "Cloud account {object_name} ({object_id}) deactivated: {reason}. "
+        "Data import and resource discovery are suspended.",
+        ["object_name", "object_id", "reason"],
+        "WARNING"
+    ]

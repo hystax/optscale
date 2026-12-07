@@ -23,10 +23,17 @@ class MetroculusWorker(ConsumerMixin):
     def __init__(self, connection, config_cl):
         self.connection = connection
         self.config_cl = config_cl
+        self._consumer = None
 
     def get_consumers(self, consumer, channel):
-        return [consumer(queues=[TASK_QUEUE], accept=['json'],
-                         callbacks=[self.process_task], prefetch_count=10)]
+        self._consumer = consumer(queues=[TASK_QUEUE], accept=['json'],
+                                  callbacks=[self.process_task],
+                                  prefetch_count=1)
+        return [self._consumer]
+
+    def on_iteration(self):
+        # Resume consuming after task completed
+        self._consumer.consume()
 
     def _process_task(self, task):
         start_process_time = utcnow()
@@ -44,11 +51,13 @@ class MetroculusWorker(ConsumerMixin):
             raise
 
     def process_task(self, body, message):
+        # Stop consuming while the task runs
+        self._consumer.cancel()
+        message.ack()
         try:
             self._process_task(body)
         except Exception as exc:
             LOG.exception('Metrics processing failed: %s', str(exc))
-        message.ack()
 
 
 if __name__ == '__main__':

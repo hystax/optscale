@@ -65,6 +65,10 @@ class AWSReportImporter(CSVBaseReportImporter):
     }
     STORAGE_LENS_TYPE = 'StorageLens'
 
+    def has_shared_credentials(self):
+        # assumed role accounts use the service credentials
+        return bool(self.cloud_acc['config'].get('assume_role_account_id'))
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.main_resources_product_family_map = {

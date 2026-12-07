@@ -61,6 +61,8 @@ from tools.cloud_adapter.exceptions import (
     InvalidParameterException,
     CloudSettingNotSupported,
     CloudConnectionError,
+    DataSourceNotFoundException,
+    InvalidCredentialsException,
     MetricsNotFoundException,
     MetricsServerTimeoutException,
     ReportFilesNotFoundException,
@@ -68,6 +70,7 @@ from tools.cloud_adapter.exceptions import (
 from tools.cloud_adapter.utils import (
     CloudParameter,
     gbs_to_bytes,
+    convert_errors,
 )
 
 # Silence annoying logs from Azure SDK
@@ -103,6 +106,28 @@ AUTH_ERROR_CODES = {
     "NoRegisteredProviderFound",
     "SubscriptionNotFound",
 }
+
+
+# subscription is deleted, moved to another tenant or out of the SPN scope
+DATA_SOURCE_NOT_FOUND_CODES = {
+    'SubscriptionNotFound',
+    'InvalidAuthenticationTokenTenant',
+}
+TENANT_NOT_FOUND_CODE = 'AADSTS90002'
+INVALID_CREDENTIALS_CODES = {
+    'AADSTS700016',  # application not found in the tenant
+    TENANT_NOT_FOUND_CODE,  # tenant not found
+    'AADSTS7000112',  # application is disabled
+    'AADSTS7000215',  # invalid client secret
+    'AADSTS7000222',  # client secret expired
+}
+
+
+def _convert_error(exc):
+    code = getattr(getattr(exc, 'error', None), 'code', None)
+    if code in DATA_SOURCE_NOT_FOUND_CODES:
+        return DataSourceNotFoundException(str(exc))
+    return None
 
 
 class BaseUrl:
@@ -182,10 +207,14 @@ class MsalCredential(TokenCredential):
                 result.get("error"),
                 result.get("error_description"),
             )
-            raise RuntimeError(
-                f"Failed to obtain token from MSAL: "
-                f"{result.get('error')} - {result.get('error_description')}"
-            )
+            message = (f"Failed to obtain token from MSAL: "
+                       f"{result.get('error')} - "
+                       f"{result.get('error_description')}")
+            # error description starts with the code: "AADSTS7000222: ..."
+            code = (result.get("error_description") or "").split(":")[0]
+            if code in INVALID_CREDENTIALS_CODES:
+                raise InvalidCredentialsException(message)
+            raise RuntimeError(message)
 
         access_token = result["access_token"]
         expires_on = int(result.get("expires_on") or
@@ -489,13 +518,23 @@ class Azure(CloudBase):
             return self._msal_credential
 
         try:
-            cred = MsalCredential(
-                tenant_id=self.config['tenant'],
-                client_id=self.config['client_id'],
-                client_secret=self.config['secret'],
-                base_url=self.base_url
-            )
+            try:
+                cred = MsalCredential(
+                    tenant_id=self.config['tenant'],
+                    client_id=self.config['client_id'],
+                    client_secret=self.config['secret'],
+                    base_url=self.base_url
+                )
+            except ValueError as ex:
+                # MSAL discovers the tenant on construction and wraps its
+                # errors into ValueError. Only a missing tenant is permanent:
+                # the original error then contains the AADSTS90002 response
+                if TENANT_NOT_FOUND_CODE in str(ex.__context__):
+                    raise InvalidCredentialsException(str(ex))
+                raise
             cred.get_token(ARM_SCOPE)
+        except AuthorizationException:
+            raise
         except Exception as ex:
             raise AuthorizationException(str(ex))
 
@@ -737,7 +776,7 @@ class Azure(CloudBase):
         except AuthorizationException:
             raise
         except Exception as ex:
-            raise AuthorizationException(str(exc))
+            raise AuthorizationException(str(ex))
 
     def _get_client_secret_credentials(self):
         """
@@ -855,7 +894,7 @@ class Azure(CloudBase):
         try:
             range_end = datetime.now(tz=timezone.utc).replace(tzinfo=None)
             range_start = range_end - timedelta(days=DAYS_IN_MONTH)
-            usage = self.get_usage(range_start, range_end, 1)
+            usage = self._get_usage(range_start, range_end, 1)
             if usage is None:
                 raise StopIteration
             usage_detail = next(usage)
@@ -1307,7 +1346,12 @@ class Azure(CloudBase):
                 f'found in directory {self.config["directory"]}')
         return reports
 
+    @convert_errors(_convert_error)
     def get_usage(self, start_date, range_end=None, limit=None):
+        """The same as _get_usage, but raises adapter exceptions"""
+        return self._get_usage(start_date, range_end, limit)
+
+    def _get_usage(self, start_date, range_end=None, limit=None):
         """
         Get priced usage for current subscription. This API does not work for
         all subscription types. Some of them (for example, CSP, Azure
@@ -1387,6 +1431,7 @@ class Azure(CloudBase):
             for v in values:
                 yield v
 
+    @convert_errors(_convert_error)
     def get_raw_usage(self, start_date, range_end, granularity='Daily'):
         """
         Get unpriced usage for current subscription. This API should work for
@@ -1432,6 +1477,7 @@ class Azure(CloudBase):
             cls=lambda elems: elems or [],
         )
 
+    @convert_errors(_convert_error)
     def get_public_prices(self, currency=None, region=None,
                           offer_id='MS-AZR-0003P', locale='en-US'):
         """
@@ -1473,6 +1519,7 @@ class Azure(CloudBase):
             for p in prices.meters
         }
 
+    @convert_errors(_convert_error)
     def get_partner_prices(self, currency=None, region=None):
         """
         Get CSP Azure prices from Partner Center

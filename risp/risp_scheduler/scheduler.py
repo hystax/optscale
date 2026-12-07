@@ -21,7 +21,8 @@ def get_cloud_accounts(config_cl):
     _, response = rest_cl.organization_list({'disabled': False})
     for org in response['organizations']:
         try:
-            _, cloud_accounts = rest_cl.cloud_account_list(org['id'])
+            _, cloud_accounts = rest_cl.cloud_account_list(
+                org['id'], only_active=True)
             cloud_accounts_map.update({
                 x['id']: x['type'] for x in cloud_accounts['cloud_accounts']
                 if x['type'] in SUPPORTED_CLOUD_TYPES})

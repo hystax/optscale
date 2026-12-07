@@ -49,6 +49,7 @@ export default gql`
     last_import_at: Int
     last_import_attempt_at: Int
     last_import_attempt_error: String
+    active: Boolean
     last_getting_metrics_at: Int
     last_getting_metric_attempt_at: Int
     last_getting_metric_attempt_error: String
@@ -83,6 +84,7 @@ export default gql`
     last_import_at: Int!
     last_import_attempt_at: Int!
     last_import_attempt_error: String
+    active: Boolean
     last_getting_metrics_at: Int!
     last_getting_metric_attempt_at: Int!
     last_getting_metric_attempt_error: String
@@ -108,6 +110,7 @@ export default gql`
     last_import_at: Int!
     last_import_attempt_at: Int!
     last_import_attempt_error: String
+    active: Boolean
     last_getting_metrics_at: Int!
     last_getting_metric_attempt_at: Int!
     last_getting_metric_attempt_error: String
@@ -136,6 +139,7 @@ export default gql`
     last_import_at: Int!
     last_import_attempt_at: Int!
     last_import_attempt_error: String
+    active: Boolean
     last_getting_metrics_at: Int!
     last_getting_metric_attempt_at: Int!
     last_getting_metric_attempt_error: String
@@ -171,6 +175,7 @@ export default gql`
     last_import_at: Int!
     last_import_attempt_at: Int!
     last_import_attempt_error: String
+    active: Boolean
     last_getting_metrics_at: Int!
     last_getting_metric_attempt_at: Int!
     last_getting_metric_attempt_error: String
@@ -206,6 +211,7 @@ export default gql`
     last_import_at: Int!
     last_import_attempt_at: Int!
     last_import_attempt_error: String
+    active: Boolean
     last_getting_metrics_at: Int!
     last_getting_metric_attempt_at: Int!
     last_getting_metric_attempt_error: String
@@ -228,6 +234,7 @@ export default gql`
     last_import_at: Int!
     last_import_attempt_at: Int!
     last_import_attempt_error: String
+    active: Boolean
     last_getting_metrics_at: Int!
     last_getting_metric_attempt_at: Int!
     last_getting_metric_attempt_error: String
@@ -257,6 +264,7 @@ export default gql`
     last_import_at: Int!
     last_import_attempt_at: Int!
     last_import_attempt_error: String
+    active: Boolean
     last_getting_metrics_at: Int!
     last_getting_metric_attempt_at: Int!
     last_getting_metric_attempt_error: String
@@ -280,6 +288,7 @@ export default gql`
     last_import_at: Int!
     last_import_attempt_at: Int!
     last_import_attempt_error: String
+    active: Boolean
     last_getting_metrics_at: Int!
     last_getting_metric_attempt_at: Int!
     last_getting_metric_attempt_error: String
@@ -315,6 +324,7 @@ export default gql`
     last_import_at: Int!
     last_import_attempt_at: Int!
     last_import_attempt_error: String
+    active: Boolean
     last_getting_metrics_at: Int!
     last_getting_metric_attempt_at: Int!
     last_getting_metric_attempt_error: String
@@ -344,6 +354,7 @@ export default gql`
     last_import_at: Int!
     last_import_attempt_at: Int!
     last_import_attempt_error: String
+    active: Boolean
     last_getting_metrics_at: Int!
     last_getting_metric_attempt_at: Int!
     last_getting_metric_attempt_error: String
@@ -362,6 +373,7 @@ export default gql`
     last_import_at: Int!
     last_import_attempt_at: Int!
     last_import_attempt_error: String
+    active: Boolean
     last_getting_metrics_at: Int!
     last_getting_metric_attempt_at: Int!
     last_getting_metric_attempt_error: String
@@ -519,6 +531,8 @@ export default gql`
   input UpdateDataSourceInput {
     name: String
     lastImportAt: Int
+    # Inactive data sources are not imported, discovered, etc.
+    active: Boolean
     awsRootConfig: AwsRootConfigInput
     awsLinkedConfig: AwsLinkedConfigInput
     awsAssumedRoleConfig: AwsAssumedRoleConfigInput

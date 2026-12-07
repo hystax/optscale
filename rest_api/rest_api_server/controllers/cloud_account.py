@@ -90,6 +90,13 @@ class CloudAccountController(BaseController, ClickHouseMixin):
             )
         return self._resource_ctrl
 
+    @staticmethod
+    def _has_assumed_role(config):
+        return bool(
+            config.get('assume_role_account_id') or
+            config.get('assume_role_name')
+        )
+
     def _check_organization(self, organization_id):
         organization = OrganizationController(
             self.session, self._config, self.token).get(organization_id)
@@ -316,7 +323,8 @@ class CloudAccountController(BaseController, ClickHouseMixin):
             CloudAccount.organization_id == org_id,
             CloudAccount.deleted.is_(False),
             CloudAccount.type == CloudTypes.AWS_CNR,
-            CloudAccount.auto_import == true()
+            CloudAccount.auto_import == true(),
+            CloudAccount.active == true()
         ).all()
         for i in q:
             decoded_config = decode_config(i.config)
@@ -331,6 +339,12 @@ class CloudAccountController(BaseController, ClickHouseMixin):
         except etcd.EtcdKeyNotFound:
             raise FailedDependency(Err.OE0569, [])
         return service_creds
+
+    def _set_aws_service_creds(self, config):
+        service_creds = self._get_aws_service_creds()
+        config['access_key_id'] = service_creds.get('access_key_id', '')
+        config['secret_access_key'] = service_creds.get('secret_access_key', '')
+        return config
 
     @staticmethod
     def validate_assume_role_external_id(external_id):
@@ -363,14 +377,11 @@ class CloudAccountController(BaseController, ClickHouseMixin):
             config = root_config
             config.update(raw_config)
         if cloud_acc_type in [CloudTypes.AWS_CNR.value]:
-            assume_role_account_id = config.get('assume_role_account_id')
-            assume_role_name = config.get('assume_role_name')
             not_allowed = ["access_key_id", "secret_access_key"]
-            if assume_role_account_id or assume_role_name:
-                if not assume_role_name:
-                    raise_not_provided_exception('assume_role_name')
-                if not assume_role_account_id:
-                    raise_not_provided_exception('assume_role_account_id')
+            if self._has_assumed_role(config):
+                for p in ['assume_role_name', 'assume_role_account_id']:
+                    if not config.get(p):
+                        raise_not_provided_exception(p)
                 external_id = config.get('assume_role_external_id')
                 if external_id is not None:
                     self.validate_assume_role_external_id(external_id)
@@ -378,11 +389,7 @@ class CloudAccountController(BaseController, ClickHouseMixin):
                 for param in not_allowed:
                     if config.get(param):
                         raise WrongArgumentsException(Err.OE0571, [param])
-                service_creds = self._get_aws_service_creds()
-                config["access_key_id"] = service_creds.get(
-                    "access_key_id", "")
-                config["secret_access_key"] = service_creds.get(
-                    "secret_access_key", "")
+                config = self._set_aws_service_creds(config)
         cost_model = config.pop('cost_model', {}) if config else {}
         organization = OrganizationController(
             self.session, self._config, self.token).get(org_id)
@@ -557,6 +564,12 @@ class CloudAccountController(BaseController, ClickHouseMixin):
                 mapping = cloud_acc_obj.decoded_config.get('mapping')
             kwargs['config'] = self._with_mapping(kwargs['config'], mapping)
         self._validate(cloud_acc_obj, False, **kwargs)
+        deactivating = (kwargs.get('active') is False and
+                        cloud_acc_obj.active)
+        if (kwargs.get('active') is False and
+                cloud_acc_obj.type == CloudTypes.ENVIRONMENT):
+            raise WrongArgumentsException(
+                Err.OE0575, [cloud_acc_obj.type.value])
         cloud_acc_type = cloud_acc_obj.type.value
         adapter_cls = self.get_adapter(cloud_acc_type)
         warnings = []
@@ -588,11 +601,8 @@ class CloudAccountController(BaseController, ClickHouseMixin):
         if cloud_acc_obj.parent_id and config:
             raise WrongArgumentsException(Err.OE0211, ['config'])
         if cloud_acc_type in [CloudTypes.AWS_CNR.value]:
-            has_assumed_role_data = bool(
-                config.get('assume_role_account_id') or config.get('assume_role_name')
-            )
             # assumed
-            if has_assumed_role_data:
+            if self._has_assumed_role(config):
                 old_role_acc = old_config.get('assume_role_account_id')
                 role_acc = config.get('assume_role_account_id') or old_role_acc
 
@@ -609,11 +619,7 @@ class CloudAccountController(BaseController, ClickHouseMixin):
                         raise WrongArgumentsException(Err.OE0212, [i])
 
                 if config:
-                    service_creds = self._get_aws_service_creds()
-                    config["access_key_id"] = service_creds.get(
-                        "access_key_id", "")
-                    config["secret_access_key"] = service_creds.get(
-                        "secret_access_key", "")
+                    config = self._set_aws_service_creds(config)
                     config["assume_role_account_id"] = role_acc
                     config["assume_role_name"] = role
                     old_external_id = old_config.get('assume_role_external_id')
@@ -692,6 +698,14 @@ class CloudAccountController(BaseController, ClickHouseMixin):
                                                          warnings)
         else:
             updated_cloud_account = cloud_acc_obj
+
+        if deactivating:
+            # automatic deactivation (by import) passes the cause as
+            # the import error in the same request
+            self._publish_cloud_acc_activity(
+                updated_cloud_account, 'cloud_account_deactivated',
+                level='WARNING',
+                reason=kwargs.get('last_import_attempt_error') or 'manually')
 
         if kwargs and self._need_notification(kwargs):
             self._publish_cloud_acc_activity(
@@ -837,13 +851,15 @@ class CloudAccountController(BaseController, ClickHouseMixin):
             expense_ctrl, start, end, cloud_acc_ids)
 
     def list(self, details=False, secure=True, only_linked=None, type=None,
-             **kwargs):
+             only_active=None, **kwargs):
         organization_id = kwargs.get('organization_id')
         if organization_id:
             self._check_organization(kwargs['organization_id'])
         query = self.session.query(CloudAccount).filter(
             CloudAccount.deleted.is_(False),
         )
+        if only_active:
+            query = query.filter(CloudAccount.active == true())
 
         if type is not None:
             try:

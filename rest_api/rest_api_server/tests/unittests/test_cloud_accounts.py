@@ -3057,3 +3057,53 @@ class TestCloudAccountApi(TestApiBase):
         self.assertEqual(code, 201)
         config = self.get_cloud_account_object(ca['id']).decoded_config
         self.assertEqual(config, {'mapping': self.focus_mapping})
+
+    def test_deactivate_cloud_account(self):
+        code, cloud_acc = self.create_cloud_account(
+            self.org_id, self.valid_aws_cloud_acc)
+        self.assertEqual(code, 201)
+        self.assertTrue(cloud_acc['active'])
+        p_publish_activities = patch(
+            'rest_api.rest_api_server.controllers.base.BaseController.'
+            'publish_activities_task').start()
+
+        code, resp = self.client.cloud_account_update(
+            cloud_acc['id'], {'active': False})
+        self.assertEqual(code, 200)
+        self.assertFalse(resp['active'])
+        p_publish_activities.assert_called_once_with(
+            *self.get_publish_activity_tuple(
+                self.org_id, cloud_acc['id'], 'cloud_account',
+                'cloud_account_deactivated', {
+                    'object_name': cloud_acc['name'],
+                    'level': 'WARNING',
+                    'reason': 'manually'
+                }), add_token=True)
+
+        _, resp = self.client.cloud_account_list(self.org_id)
+        self.assertEqual(len(resp['cloud_accounts']), 1)
+        _, resp = self.client.cloud_account_list(
+            self.org_id, only_active=True)
+        self.assertEqual(len(resp['cloud_accounts']), 0)
+
+    def test_activate_cloud_account(self):
+        code, cloud_acc = self.create_cloud_account(
+            self.org_id, self.valid_aws_cloud_acc)
+        self.assertEqual(code, 201)
+        self.client.cloud_account_update(cloud_acc['id'], {'active': False})
+        code, resp = self.client.cloud_account_update(
+            cloud_acc['id'], {'active': True})
+        self.assertEqual(code, 200)
+        self.assertTrue(resp['active'])
+
+    def test_deactivate_environment_cloud_account(self):
+        patch('rest_api.rest_api_server.controllers.assignment.'
+              'AssignmentController._authorize_action_for_pool',
+              return_value=True).start()
+        env_ca = self._make_controller(
+            CloudAccountController).get_or_create_environment_cloud_account(
+            self.org_id)
+        code, resp = self.client.cloud_account_update(
+            env_ca.id, {'active': False})
+        self.assertEqual(code, 400)
+        self.verify_error_code(resp, 'OE0575')

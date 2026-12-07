@@ -94,7 +94,8 @@ def process(config_cl):
     _, _, _, observe_timeout, _ = config_cl.resource_discovery_params()
     for organization in response['organizations']:
         try:
-            _, ca_resp = rest_cl.cloud_account_list(organization['id'])
+            _, ca_resp = rest_cl.cloud_account_list(
+                organization['id'], only_active=True)
         except requests.exceptions.HTTPError as ex:
             LOG.error('Failed to publish tasks for org %s: %s',
                       organization['id'], str(ex))

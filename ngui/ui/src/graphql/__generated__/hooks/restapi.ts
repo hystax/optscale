@@ -31,6 +31,7 @@ export type AlibabaConfigInput = {
 export type AlibabaDataSource = DataSourceInterface & {
   __typename?: "AlibabaDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<AlibabaConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -109,6 +110,7 @@ export type AwsConfig = {
 export type AwsDataSource = DataSourceInterface & {
   __typename?: "AwsDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<AwsConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -173,6 +175,7 @@ export type AzureSubscriptionConfigInput = {
 export type AzureSubscriptionDataSource = DataSourceInterface & {
   __typename?: "AzureSubscriptionDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<AzureSubscriptionConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -203,6 +206,7 @@ export type AzureTenantConfigInput = {
 export type AzureTenantDataSource = DataSourceInterface & {
   __typename?: "AzureTenantDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<AzureTenantConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -370,6 +374,7 @@ export type DataSourceDiscoveryInfos = {
 
 export type DataSourceInterface = {
   account_id?: Maybe<Scalars["String"]["output"]>;
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
   id?: Maybe<Scalars["String"]["output"]>;
@@ -416,6 +421,7 @@ export type DatabricksConfigInput = {
 export type DatabricksDataSource = DataSourceInterface & {
   __typename?: "DatabricksDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<DatabricksConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -450,6 +456,7 @@ export type EmployeeEmail = {
 export type EnvironmentDataSource = DataSourceInterface & {
   __typename?: "EnvironmentDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
   id: Scalars["String"]["output"];
@@ -508,6 +515,7 @@ export type FocusCredentialsInput = {
 export type FocusDataSource = DataSourceInterface & {
   __typename?: "FocusDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<FocusConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -551,6 +559,7 @@ export type GcpConfigInput = {
 export type GcpDataSource = DataSourceInterface & {
   __typename?: "GcpDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<GcpConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -601,6 +610,7 @@ export type GcpTenantConfigInput = {
 export type GcpTenantDataSource = DataSourceInterface & {
   __typename?: "GcpTenantDataSource";
   account_id?: Maybe<Scalars["String"]["output"]>;
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<GcpTenantConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -678,6 +688,7 @@ export type K8sConfigInput = {
 export type K8sDataSource = DataSourceInterface & {
   __typename?: "K8sDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<K8sConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -816,6 +827,7 @@ export type NebiusConfigInput = {
 export type NebiusDataSource = DataSourceInterface & {
   __typename?: "NebiusDataSource";
   account_id: Scalars["String"]["output"];
+  active?: Maybe<Scalars["Boolean"]["output"]>;
   config?: Maybe<NebiusConfig>;
   created_at?: Maybe<Scalars["Int"]["output"]>;
   details?: Maybe<DataSourceDetails>;
@@ -1051,6 +1063,7 @@ export type StripeSessionResult =
   | "subscription_reactivated";
 
 export type UpdateDataSourceInput = {
+  active?: InputMaybe<Scalars["Boolean"]["input"]>;
   alibabaConfig?: InputMaybe<AlibabaConfigInput>;
   autoImport?: InputMaybe<Scalars["Boolean"]["input"]>;
   awsAssumedRoleConfig?: InputMaybe<AwsAssumedRoleConfigInput>;
@@ -1272,6 +1285,7 @@ export type DataSourcesQuery = {
     | {
         __typename?: "AlibabaDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1295,6 +1309,7 @@ export type DataSourcesQuery = {
     | {
         __typename?: "AwsDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1336,6 +1351,7 @@ export type DataSourcesQuery = {
     | {
         __typename?: "AzureSubscriptionDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1368,6 +1384,7 @@ export type DataSourcesQuery = {
     | {
         __typename?: "AzureTenantDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1391,6 +1408,7 @@ export type DataSourcesQuery = {
     | {
         __typename?: "DatabricksDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1414,6 +1432,7 @@ export type DataSourcesQuery = {
     | {
         __typename?: "EnvironmentDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1436,6 +1455,7 @@ export type DataSourcesQuery = {
     | {
         __typename?: "FocusDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1468,6 +1488,7 @@ export type DataSourcesQuery = {
     | {
         __typename?: "GcpDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1505,6 +1526,7 @@ export type DataSourcesQuery = {
     | {
         __typename?: "GcpTenantDataSource";
         account_id?: string | null;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1542,6 +1564,7 @@ export type DataSourcesQuery = {
     | {
         __typename?: "K8sDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1570,6 +1593,7 @@ export type DataSourcesQuery = {
     | {
         __typename?: "NebiusDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1613,6 +1637,7 @@ export type DataSourceQuery = {
     | {
         __typename?: "AlibabaDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1649,6 +1674,7 @@ export type DataSourceQuery = {
     | {
         __typename?: "AwsDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1703,6 +1729,7 @@ export type DataSourceQuery = {
     | {
         __typename?: "AzureSubscriptionDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1748,6 +1775,7 @@ export type DataSourceQuery = {
     | {
         __typename?: "AzureTenantDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1784,6 +1812,7 @@ export type DataSourceQuery = {
     | {
         __typename?: "DatabricksDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1820,6 +1849,7 @@ export type DataSourceQuery = {
     | {
         __typename?: "EnvironmentDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1855,6 +1885,7 @@ export type DataSourceQuery = {
     | {
         __typename?: "FocusDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1900,6 +1931,7 @@ export type DataSourceQuery = {
     | {
         __typename?: "GcpDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -1950,6 +1982,7 @@ export type DataSourceQuery = {
     | {
         __typename?: "GcpTenantDataSource";
         account_id?: string | null;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -2000,6 +2033,7 @@ export type DataSourceQuery = {
     | {
         __typename?: "K8sDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -2041,6 +2075,7 @@ export type DataSourceQuery = {
     | {
         __typename?: "NebiusDataSource";
         account_id: string;
+        active?: boolean | null;
         created_at?: number | null;
         id: string;
         last_getting_metric_attempt_at: number;
@@ -2287,12 +2322,14 @@ export type UpdateDataSourceMutation = {
         __typename?: "AlibabaDataSource";
         id: string;
         name: string;
+        active?: boolean | null;
         config?: { __typename?: "AlibabaConfig"; access_key_id?: string | null } | null;
       }
     | {
         __typename?: "AwsDataSource";
         id: string;
         name: string;
+        active?: boolean | null;
         last_import_source_id?: string | null;
         last_import_source_account_id?: string | null;
         config?: {
@@ -2317,6 +2354,7 @@ export type UpdateDataSourceMutation = {
         __typename?: "AzureSubscriptionDataSource";
         id: string;
         name: string;
+        active?: boolean | null;
         config?: {
           __typename?: "AzureSubscriptionConfig";
           client_id?: string | null;
@@ -2332,19 +2370,22 @@ export type UpdateDataSourceMutation = {
         __typename?: "AzureTenantDataSource";
         id: string;
         name: string;
+        active?: boolean | null;
         config?: { __typename?: "AzureTenantConfig"; client_id?: string | null; tenant?: string | null } | null;
       }
     | {
         __typename?: "DatabricksDataSource";
         id: string;
         name: string;
+        active?: boolean | null;
         config?: { __typename?: "DatabricksConfig"; account_id?: string | null; client_id?: string | null } | null;
       }
-    | { __typename?: "EnvironmentDataSource"; id: string; name: string }
+    | { __typename?: "EnvironmentDataSource"; id: string; name: string; active?: boolean | null }
     | {
         __typename?: "FocusDataSource";
         id: string;
         name: string;
+        active?: boolean | null;
         config?: {
           __typename?: "FocusConfig";
           bucket_name?: string | null;
@@ -2360,6 +2401,7 @@ export type UpdateDataSourceMutation = {
         __typename?: "GcpDataSource";
         id: string;
         name: string;
+        active?: boolean | null;
         config?: {
           __typename?: "GcpConfig";
           billing_data?: {
@@ -2376,11 +2418,12 @@ export type UpdateDataSourceMutation = {
           } | null;
         } | null;
       }
-    | { __typename?: "GcpTenantDataSource"; id: string; name: string }
+    | { __typename?: "GcpTenantDataSource"; id: string; name: string; active?: boolean | null }
     | {
         __typename?: "K8sDataSource";
         id: string;
         name: string;
+        active?: boolean | null;
         config?: {
           __typename?: "K8sConfig";
           custom_price?: boolean | null;
@@ -2392,6 +2435,7 @@ export type UpdateDataSourceMutation = {
         __typename?: "NebiusDataSource";
         id: string;
         name: string;
+        active?: boolean | null;
         config?: {
           __typename?: "NebiusConfig";
           cloud_name?: string | null;
@@ -2983,6 +3027,7 @@ export const DataSourcesDocument = gql`
   query DataSources($organizationId: ID!) {
     dataSources(organizationId: $organizationId) {
       account_id
+      active
       created_at
       id
       last_getting_metric_attempt_at
@@ -3077,6 +3122,7 @@ export const DataSourceDocument = gql`
   query DataSource($dataSourceId: ID!, $requestParams: DataSourceRequestParams) {
     dataSource(dataSourceId: $dataSourceId, requestParams: $requestParams) {
       account_id
+      active
       created_at
       id
       last_getting_metric_attempt_at
@@ -3997,6 +4043,7 @@ export const UpdateDataSourceDocument = gql`
     updateDataSource(dataSourceId: $dataSourceId, params: $params) {
       id
       name
+      active
       ...AwsDataSourceConfigFragment
       ...AzureTenantDataSourceConfigFragment
       ...AzureSubscriptionDataSourceConfigFragment

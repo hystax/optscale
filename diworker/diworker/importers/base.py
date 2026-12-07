@@ -14,6 +14,8 @@ from dateutil.relativedelta import relativedelta
 import boto3
 from boto3.session import Config as BotoConfig
 from tools.cloud_adapter.cloud import Cloud as CloudAdapter
+from tools.cloud_adapter.exceptions import (
+    DataSourceNotFoundException, InvalidCredentialsException)
 from diworker.diworker.utils import (
     retry_mongo_upsert,
     get_month_start,
@@ -495,6 +497,26 @@ class BaseReportImporter:
         self.rest_cl.cloud_account_update(
             self.cloud_acc_id,
             {'last_import_attempt_at': ts,
+             'last_import_attempt_error': error[:255]})
+
+    def has_shared_credentials(self):
+        """Whether the credentials are shared with other cloud accounts"""
+        return False
+
+    def should_deactivate(self, exc):
+        """Whether the import error means the cloud account is gone for good,
+        so it must be deactivated instead of failing every import. Invalid
+        shared credentials would deactivate all their cloud accounts"""
+        if isinstance(exc, DataSourceNotFoundException):
+            return True
+        return (isinstance(exc, InvalidCredentialsException) and
+                not self.has_shared_credentials())
+
+    def deactivate_cloud_account(self, ts, error):
+        self.rest_cl.cloud_account_update(
+            self.cloud_acc_id,
+            {'active': False,
+             'last_import_attempt_at': ts,
              'last_import_attempt_error': error[:255]})
 
     def finalize_raw_import(self, report_key=None, is_last=True):

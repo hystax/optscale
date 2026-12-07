@@ -94,6 +94,10 @@ class ScheduleImportsAsyncCollectionHandler(BaseAsyncCollectionHandler,
                 description: |
                     Forbidden:
                     - OE0234: Forbidden
+            424:
+                description: |
+                    Failed dependency:
+                    - OE0576: Cloud account is inactive
         security:
         - secret: []
         - token: []

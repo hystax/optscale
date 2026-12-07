@@ -46,9 +46,17 @@ class RISPWorker(ConsumerMixin):
         return [consumer(queues=[TASK_QUEUE], accept=['json'],
                          callbacks=[self.process_task], prefetch_count=10)]
 
+    def is_active(self, cloud_account_id):
+        _, cloud_account = self.rest_cl.cloud_account_get(cloud_account_id)
+        return cloud_account.get('active', True)
+
     def _process_task(self, body):
         cloud_account_id = body.get('cloud_account_id')
         cloud_type = body.get('cloud_type')
+        if not self.is_active(cloud_account_id):
+            LOG.info('Cloud account %s is inactive, skipping',
+                     cloud_account_id)
+            return
         code, response = self.rest_cl.risp_processing_task_list(
             cloud_account_id)
         LOG.info('Task list response: %s', response)
