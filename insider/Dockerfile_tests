@@ -1,6 +1,9 @@
 ARG BUILDTAG=build
 ARG IMAGE=insider_api
 FROM ${IMAGE}:${BUILDTAG}
+# ARG values declared before FROM are only visible to FROM itself;
+# re-declare so the paths below resolve to the service under test
+ARG IMAGE
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 LABEL org.opencontainers.image.authors="Hystax"
 
@@ -8,8 +11,8 @@ COPY tools tools
 COPY optscale_client/insider_client optscale_client/insider_client
 
 COPY insider/.pylintrc insider/.coveragerc ./insider/
-COPY insider/insider_api/pyproject.toml insider/insider_api/uv.lock ./insider/insider_api/
+COPY insider/${IMAGE}/pyproject.toml insider/${IMAGE}/uv.lock ./insider/${IMAGE}/
 
-RUN uv --project insider/insider_api sync --locked
+RUN uv --project insider/${IMAGE} sync --locked
 
-COPY insider/insider_api/tests insider/insider_api/tests
+COPY insider/${IMAGE}/tests insider/${IMAGE}/tests
