@@ -442,7 +442,7 @@ class TestMfaManagement(TestAuthBase):
         return self.db_session.query(Token).filter(
             Token.user_id == (user or self.user).id).count()
 
-    def test_reset_by_manager(self):
+    def test_reset_by_secret(self):
         totp = self._add_method(is_default=True)
         email = self._add_method(type_=MFAType.email)
         # the id now: the dropped row cannot be loaded after expire_all
@@ -450,7 +450,9 @@ class TestMfaManagement(TestAuthBase):
         challenge = self._open_challenge()
         user_token = self.client.token
         self.assertEqual(self._tokens(), 1)
+        # the manager's session is a token like any other: untouched
         self._login(self.manager)
+        self._use_secret()
         code, _ = self._reset()
         self.assertEqual(code, 204)
         # confirmed methods kept as history, the pending one dropped
@@ -463,25 +465,18 @@ class TestMfaManagement(TestAuthBase):
         self.assertEqual(self._tokens(), 0)
         self.assertTrue(self.db_session.query(LoginChallenge).get(
             challenge.id).deleted)
+        self.client.secret = None
         self.client.token = user_token
         code, _ = self.client.user_get(self.user.id)
         self.assertEqual(code, 401)
-        # the manager's own session is untouched
+        # the manager's session is untouched
         self.assertEqual(self._tokens(self.manager), 1)
         self._use_secret()
         _, status = self._status()
         self.assertEqual(status['status'], 'not_configured')
 
-    def test_reset_by_secret(self):
-        self._add_method(is_default=True)
-        self._use_secret()
-        code, _ = self._reset()
-        self.assertEqual(code, 204)
-        self.assertEqual(self._active_methods(), [])
-        self.assertEqual(self._tokens(), 0)
-
     def test_reset_without_methods(self):
-        self._login(self.manager)
+        self._use_secret()
         code, _ = self._reset()
         self.assertEqual(code, 204)
         self.assertEqual(self._tokens(), 0)
@@ -496,42 +491,28 @@ class TestMfaManagement(TestAuthBase):
         self.assertEqual(self._tokens(), 1)
 
     def test_reset_by_owner_forbidden(self):
-        # the owner removes methods one by one, the reset is a manager
-        # (or support) operation
+        # the owner removes methods one by one, the reset is a support
+        # operation
         method = self._add_method(is_default=True)
         code, resp = self._reset()
         self.assertEqual(code, 403)
         self.assertEqual(resp['error']['error_code'], 'OA0012')
         self.assertFalse(self._method(method.id).deleted)
 
-    def test_reset_by_manager_of_other_organization(self):
+    def test_reset_by_manager_forbidden(self):
+        # the methods belong to the user, not to an organization: even the
+        # manager of the user's organization cannot reset them
         method = self._add_method(is_default=True)
-        outsider = self._create_user('outsider@example.com')
-        self._assign(outsider, self.manager_role, self.org2_id)
-        self._login(outsider)
+        self._login(self.manager)
         code, resp = self._reset()
         self.assertEqual(code, 403)
         self.assertEqual(resp['error']['error_code'], 'OA0012')
         self.assertFalse(self._method(method.id).deleted)
-
-    def test_reset_by_manager_of_second_organization(self):
-        # a manager of any organization of the user may reset
-        self._assign(self.user, self.member_role, self.org2_id)
-        manager2 = self._create_user('manager2@example.com')
-        self._assign(manager2, self.manager_role, self.org2_id)
-        self._add_method(is_default=True)
-        self._login(manager2)
-        code, _ = self._reset()
-        self.assertEqual(code, 204)
-        self.assertEqual(self._active_methods(), [])
+        self.assertEqual(self._tokens(), 1)
 
     def test_reset_user_without_organizations(self):
         loner = self._create_user('loner@example.com')
         self._add_method(user=loner, is_default=True)
-        self._login(self.manager)
-        code, resp = self._reset(loner.id)
-        self.assertEqual(code, 403)
-        self.assertEqual(resp['error']['error_code'], 'OA0012')
         self._use_secret()
         code, _ = self._reset(loner.id)
         self.assertEqual(code, 204)
@@ -555,10 +536,10 @@ class TestMfaManagement(TestAuthBase):
     def test_reset_enforced_user_enrolls_again(self):
         self._enforce()
         self._add_method(is_default=True)
-        self._login(self.manager)
+        self._use_secret()
         code, _ = self._reset()
         self.assertEqual(code, 204)
-        self.client.token = None
+        self.client.secret = None
         code, resp = self.client.token_get('user@example.com', PASSWORD)
         self.assertEqual(code, 202)
         self.assertEqual(resp['state'], 'enrollment_required')

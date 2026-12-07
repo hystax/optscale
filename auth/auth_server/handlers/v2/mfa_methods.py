@@ -120,8 +120,8 @@ class MfaMethodAsyncCollectionHandler(MfaMethodAuthMixin,
             method is removed, the user's tokens are deleted and the open
             login challenges revoked. The next sign-in is password-only and
             the user enrolls again (forced if an organization enforces MFA).
-            Required permission: CLUSTER_SECRET or TOKEN of an organization
-            manager (EDIT_PARTNER) of one of the user's organizations
+            Support operation, performed at the user's request.
+            Required permission: CLUSTER_SECRET
         tags: [mfa_methods]
         summary: Reset the MFA of a user
         parameters:
@@ -143,14 +143,12 @@ class MfaMethodAsyncCollectionHandler(MfaMethodAuthMixin,
                 description: |
                     Forbidden:
                     - OA0006: Bad secret
-                    - OA0012: Forbidden! (not a manager of the user's
-                      organizations)
+                    - OA0012: Forbidden! (a token is not accepted)
             404:
                 description: |
                     Not found:
                     - OA0024: User was not found
         security:
-        - token: []
         - secret: []
         """
         args = await self.get_auth_args({})

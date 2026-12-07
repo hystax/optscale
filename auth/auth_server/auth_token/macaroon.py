@@ -3,7 +3,11 @@ import logging
 from pymacaroons import Macaroon, Verifier
 
 LOG = logging.getLogger(__name__)
+# mfa caveat: the method of the second factor, 'none' for a password-only
+# sign in, 'provider' when an external identity provider (Google,
+# Microsoft) authenticated the user and the second factor is delegated to it
 MFA_NONE = 'none'
+MFA_PROVIDER = 'provider'
 
 
 class MacaroonToken(object):

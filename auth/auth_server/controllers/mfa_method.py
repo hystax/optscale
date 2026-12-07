@@ -4,8 +4,7 @@ from enum import Enum
 
 import pyotp
 
-from auth.auth_server.controllers.auth_policy import (
-    AuthPolicyController, MANAGE_POLICY_ACTION, ORGANIZATION_TYPE)
+from auth.auth_server.controllers.auth_policy import AuthPolicyController
 from auth.auth_server.controllers.base import BaseController
 from auth.auth_server.controllers.base_async import BaseAsyncControllerWrapper
 from auth.auth_server.controllers.login_challenge import (
@@ -471,34 +470,20 @@ class MfaMethodController(BaseController):
         LOG.info('MFA method %s (%s) of user %s removed, %s left', method_id,
                  type_, user_id, len(others))
 
-    def _check_manager_access(self, token, user_id):
-        """
-        The token must carry the organization manager permission on one of
-        the user's organizations. A user without organizations cannot be
-        reset by a token (cluster secret only).
-        """
-        policies = AuthPolicyController(self.session, self._config)
-        for organization_id in policies.get_user_organizations(user_id):
-            try:
-                self.check_permissions(token, ORGANIZATION_TYPE,
-                                       organization_id, MANAGE_POLICY_ACTION)
-                return
-            except (ForbiddenException, NotFoundException):
-                continue
-        raise ForbiddenException(Err.OA0012, [])
-
     def reset(self, user_id, token=None, **kwargs):
         """
         Clears the MFA of a user (lost device, support case): every method
         is removed, the user's tokens are deleted and the open login
         challenges revoked. The next sign-in is password-only and the user
         enrolls again (forced if an organization enforces MFA).
-        Access: cluster secret or an organization manager of the user.
+        Access: cluster secret only. The methods belong to the user, not to
+        an organization, so no organization role owns the reset: support
+        performs it at the user's request after verifying the identity.
         """
         check_kwargs_is_empty(**kwargs)
         self.get_user_by_id(user_id)
         if token:
-            self._check_manager_access(token, user_id)
+            raise ForbiddenException(Err.OA0012, [])
         challenges = LoginChallengeController(self.session, self._config)
         challenges.lock_user(user_id)
         active = self.session.query(MFAMethod).filter(

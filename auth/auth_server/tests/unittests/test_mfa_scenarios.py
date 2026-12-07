@@ -398,9 +398,9 @@ class TestMfaScenarios(TestAuthBase):
         self.assertEqual(code, 201, token)
         return token['token']
 
-    # --- 6. reset by an organization manager ---
+    # --- 6. reset by support (cluster secret) ---
 
-    def test_reset_by_manager_ends_sessions(self):
+    def test_reset_by_support_ends_sessions(self):
         _, seed = self._enroll_totp(self._password_token())
         _, challenge = self._sign_in()
         code, token = self._complete(challenge['challenge_id'],
@@ -411,8 +411,13 @@ class TestMfaScenarios(TestAuthBase):
         self.assertEqual(code, 200)
 
         # the manager of A signs in (password only: no method, no policy)
+        # but cannot reset: the methods belong to the user, support does it
         manager_token = self._password_token(MANAGER_EMAIL)
         self._use_token(manager_token)
+        code, err = self.client.mfa_methods_reset(self.user.id)
+        self.assertEqual(code, 403)
+        self.assertEqual(err['error']['error_code'], 'OA0012')
+        self._use_secret()
         code, _ = self.client.mfa_methods_reset(self.user.id)
         self.assertEqual(code, 204)
         # the user's sessions are over, the manager's is not
