@@ -507,9 +507,9 @@ class LoginChallenge(Base, BaseMixin):
                      info=ColumnPermissions.create_only)
     state = Column(Enum(LoginChallengeState), nullable=False,
                    info=ColumnPermissions.create_only)
-    expires_at = Column(Integer, nullable=False,
+    expires_at = Column(Integer, nullable=False, index=True,
                         info=ColumnPermissions.create_only)
-    attempts = Column(Integer, nullable=False, default=0, index=True,
+    attempts = Column(Integer, nullable=False, default=0,
                       info=ColumnPermissions.full)
 
     user = relationship("User", backref='login_challenges')

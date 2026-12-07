@@ -30,10 +30,13 @@ def upgrade():
         sa.Column('confirmed_at', sa.Integer(), nullable=False),
         sa.Column('last_used_step', sa.Integer(), nullable=False),
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['user_id'], ['user.id']),
-        sa.UniqueConstraint('user_id', 'type', 'deleted_at',
-                            name='uc_user_id_type_deleted_at')
+        sa.ForeignKeyConstraint(['user_id'], ['user.id'])
     )
+    # several authenticator apps per user and a single e-mail method: the
+    # uniqueness is enforced by the controller under the user lock (MySQL
+    # has no partial unique index), so only the foreign key index is created
+    op.create_index(op.f('ix_mfa_method_user_id'), 'mfa_method',
+                    ['user_id'], unique=False)
 
     op.create_table(
         'login_challenge',
@@ -77,4 +80,5 @@ def downgrade():
     op.drop_index(op.f('ix_login_challenge_expires_at'),
                   table_name='login_challenge')
     op.drop_table('login_challenge')
+    op.drop_index(op.f('ix_mfa_method_user_id'), table_name='mfa_method')
     op.drop_table('mfa_method')

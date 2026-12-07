@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives import serialization
 from google.oauth2 import id_token
 from google.auth.transport import requests as google_requests
 
+from auth.auth_server.auth_token.macaroon import MFA_PROVIDER
 from auth.auth_server.controllers.base import BaseController
 from auth.auth_server.controllers.base_async import BaseAsyncControllerWrapper
 from auth.auth_server.controllers.token import TokenController
@@ -265,9 +266,11 @@ class SignInController(BaseController):
             self.user_ctl._sync_user_with_zoho(
                 display_name, email, utm_fields=utm_fields)
         user.verified = True
+        # the second factor is delegated to the identity provider: no login
+        # challenge, the token records it in its mfa caveat
         token_dict = self.token_ctl.create_token_by_user_id(
             user_id=user.id, ip=ip, provider=provider,
-            register=register)
+            register=register, mfa=MFA_PROVIDER)
         token_dict['user_email'] = user.email
         return token_dict
 
