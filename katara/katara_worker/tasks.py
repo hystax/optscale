@@ -30,10 +30,6 @@ class KataraTaskTimeoutError(Exception):
     pass
 
 
-class KataraError(Exception):
-    pass
-
-
 class Base(object):
     def __init__(self, body, message, config_cl,
                  on_continue_cb, on_complete_cb,
@@ -121,6 +117,15 @@ class Base(object):
         if isinstance(result, str):
             result = json.loads(result)
         return result
+
+    def _complete_skipped(self, reason, result=None):
+        result = dict(result or {}, skip_reason=reason)
+        self.katara_cl.task_update(
+            self.body['task_id'],
+            result=json.dumps(result),
+            state=TaskState.COMPLETED,
+        )
+        self.message.ack()
 
     def _handle_exception(self, ex):
         if self._can_continue(ex):
@@ -221,8 +226,10 @@ class GetScopes(CheckTimeoutThreshold):
         org_id = recipient['scope_id']
         _, org = self.rest_cl.organization_get(org_id)
         if org.get('disabled'):
-            self.body['disabled'] = True
-            raise KataraError(f"Organization {org_id} disabled")
+            LOG.info('Organization %s disabled, completing task %s',
+                     org_id, self.body['task_id'])
+            self._complete_skipped('organization_disabled')
+            return
         _, org_pool = self.rest_cl.pool_get(org['pool_id'], children=True)
         scope_ids = [recipient['scope_id']]
         if org_pool['children']:
@@ -449,6 +456,5 @@ class SetFailed(Base):
         _, org = self.rest_cl.organization_get(org_id)
         self.katara_cl.task_update(
             self.body['task_id'], state=TaskState.ERROR)
-        if not self.body.get('disabled'):
-            self.publish_activities_task(org['id'])
+        self.publish_activities_task(org['id'])
         self.message.ack()
