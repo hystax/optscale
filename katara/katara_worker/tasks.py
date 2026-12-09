@@ -6,7 +6,7 @@ from kombu import Connection as QConnection, Exchange
 from kombu.log import get_logger
 from kombu.pools import producers
 
-from katara.katara_worker.consts import TaskState
+from katara.katara_worker.consts import HTTP_TIMEOUT, TaskState
 from katara.katara_worker.reports_generators.base import (
     MODULE_NAME_EMAIL_TEMPLATE
 )
@@ -23,7 +23,6 @@ LOG = get_logger(__name__)
 
 ACTIVITIES_EXCHANGE_NAME = 'activities-tasks'
 MAX_RETRIES = 10
-MAX_UPDATE_THRESHOLD = 60 * 60
 BUCKET_NAME = 'katara-reports'
 
 
@@ -37,7 +36,8 @@ class KataraError(Exception):
 
 class Base(object):
     def __init__(self, body, message, config_cl,
-                 on_continue_cb, on_complete_cb):
+                 on_continue_cb, on_complete_cb,
+                 task_timeout=None):
         self.message = message
         self.body = body
         self._rest_cl = None
@@ -45,6 +45,7 @@ class Base(object):
         self._katara_cl = None
         self._s3_client = None
         self.config_cl = config_cl
+        self.task_timeout = task_timeout
         self.on_continue_cb = on_continue_cb
         self.on_complete_cb = on_complete_cb
 
@@ -52,7 +53,10 @@ class Base(object):
     def rest_cl(self):
         if self._rest_cl is None:
             self._rest_cl = RestClient(
-                url=self.config_cl.restapi_url(), verify=False)
+                url=self.config_cl.restapi_url(),
+                verify=False,
+                timeout=HTTP_TIMEOUT,
+            )
             self._rest_cl.secret = self.config_cl.cluster_secret()
         return self._rest_cl
 
@@ -60,7 +64,10 @@ class Base(object):
     def auth_cl(self):
         if self._auth_cl is None:
             self._auth_cl = AuthClient(
-                url=self.config_cl.auth_url(), verify=False)
+                url=self.config_cl.auth_url(),
+                verify=False,
+                timeout=HTTP_TIMEOUT,
+            )
             self._auth_cl.secret = self.config_cl.cluster_secret()
         return self._auth_cl
 
@@ -68,7 +75,10 @@ class Base(object):
     def katara_cl(self):
         if self._katara_cl is None:
             self._katara_cl = KataraClient(
-                url=self.config_cl.katara_url(), verify=False)
+                url=self.config_cl.katara_url(),
+                verify=False,
+                timeout=HTTP_TIMEOUT,
+            )
             self._katara_cl.secret = self.config_cl.cluster_secret()
         return self._katara_cl
 
@@ -92,6 +102,9 @@ class Base(object):
     @classmethod
     def step(cls):
         return cls.__name__
+
+    def before_execute(self):
+        pass
 
     def execute(self):
         raise NotImplementedError()
@@ -125,6 +138,7 @@ class Base(object):
     def run(self):
         LOG.info('Task %s, step %s', self.body['task_id'], self.step())
         try:
+            self.before_execute()
             self.execute()
         except Exception as main_ex:
             try:
@@ -154,12 +168,17 @@ class UpdateTimeout(Continue):
 
 
 class CheckTimeoutThreshold(UpdateTimeout):
-    def execute(self):
-        # MAX_UPDATE_THRESHOLD from last step execution exceeded
-        if (utcnow_timestamp() - self.body['last_update'] >
-                MAX_UPDATE_THRESHOLD):
-            raise KataraTaskTimeoutError()
-        super().execute()
+    def check_timeout(self):
+        # task timeout from last step execution exceeded
+        elapsed = utcnow_timestamp() - self.body['last_update']
+        if elapsed > self.task_timeout:
+            raise KataraTaskTimeoutError(
+                f'{elapsed} s since the previous step, '
+                f'limit {self.task_timeout} s')
+
+    def before_execute(self):
+        self.check_timeout()
+        super().before_execute()
 
 
 class SetCompleted(Base):

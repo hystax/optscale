@@ -244,6 +244,8 @@ etcd:
     port: ""
     password: ""
     protocol: SSL
+  katara_worker:
+    task_timeout: 3600
   resource_discovery_settings:
     discover_size: 10000
     timeout: 600
