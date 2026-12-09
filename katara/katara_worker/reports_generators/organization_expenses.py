@@ -3,6 +3,9 @@ from calendar import monthrange
 
 from tools.optscale_time import utcnow
 from katara.katara_worker.reports_generators.base import Base
+from katara.katara_worker.reports_generators.exceptions import (
+    NoCloudAccountsError
+)
 
 
 class OrganizationExpenses(Base):
@@ -26,6 +29,9 @@ class OrganizationExpenses(Base):
         pools = []
         _, cloud_accs = self.rest_cl.cloud_account_list(self.organization_id,
                                                         details=True)
+        if not cloud_accs['cloud_accounts']:
+            raise NoCloudAccountsError(self.organization_id)
+
         organization_total_cost = 0
         organization_forecast = 0
         for cloud_acc in cloud_accs['cloud_accounts']:
