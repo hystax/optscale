@@ -6,7 +6,7 @@ from kombu import Connection as QConnection, Exchange
 from kombu.log import get_logger
 from kombu.pools import producers
 
-from katara.katara_worker.consts import TaskState
+from katara.katara_worker.consts import HTTP_TIMEOUT, TaskState
 from katara.katara_worker.reports_generators.base import (
     MODULE_NAME_EMAIL_TEMPLATE
 )
@@ -23,7 +23,6 @@ LOG = get_logger(__name__)
 
 ACTIVITIES_EXCHANGE_NAME = 'activities-tasks'
 MAX_RETRIES = 10
-MAX_UPDATE_THRESHOLD = 60 * 60
 BUCKET_NAME = 'katara-reports'
 
 
@@ -52,7 +51,10 @@ class Base(object):
     def rest_cl(self):
         if self._rest_cl is None:
             self._rest_cl = RestClient(
-                url=self.config_cl.restapi_url(), verify=False)
+                url=self.config_cl.restapi_url(),
+                verify=False,
+                timeout=HTTP_TIMEOUT,
+            )
             self._rest_cl.secret = self.config_cl.cluster_secret()
         return self._rest_cl
 
@@ -60,7 +62,10 @@ class Base(object):
     def auth_cl(self):
         if self._auth_cl is None:
             self._auth_cl = AuthClient(
-                url=self.config_cl.auth_url(), verify=False)
+                url=self.config_cl.auth_url(),
+                verify=False,
+                timeout=HTTP_TIMEOUT,
+            )
             self._auth_cl.secret = self.config_cl.cluster_secret()
         return self._auth_cl
 
@@ -68,7 +73,10 @@ class Base(object):
     def katara_cl(self):
         if self._katara_cl is None:
             self._katara_cl = KataraClient(
-                url=self.config_cl.katara_url(), verify=False)
+                url=self.config_cl.katara_url(),
+                verify=False,
+                timeout=HTTP_TIMEOUT,
+            )
             self._katara_cl.secret = self.config_cl.cluster_secret()
         return self._katara_cl
 
@@ -155,10 +163,13 @@ class UpdateTimeout(Continue):
 
 class CheckTimeoutThreshold(UpdateTimeout):
     def execute(self):
-        # MAX_UPDATE_THRESHOLD from last step execution exceeded
-        if (utcnow_timestamp() - self.body['last_update'] >
-                MAX_UPDATE_THRESHOLD):
-            raise KataraTaskTimeoutError()
+        # task timeout from last step execution exceeded
+        elapsed = utcnow_timestamp() - self.body['last_update']
+        task_timeout = self.config_cl.katara_worker_task_timeout()
+        if elapsed > task_timeout:
+            raise KataraTaskTimeoutError(
+                f'{elapsed} s since the previous step, '
+                f'limit {task_timeout} s')
         super().execute()
 
 

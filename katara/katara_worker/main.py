@@ -7,6 +7,7 @@ from kombu.mixins import ConsumerProducerMixin
 from kombu.pools import producers
 from kombu.utils.debug import setup_logging
 
+from katara.katara_worker.consts import HTTP_TIMEOUT
 from katara.katara_worker.transitions import TASKS_TRANSITIONS
 
 from optscale_client.config_client.client import Client as ConfigClient
@@ -35,7 +36,10 @@ class Worker(ConsumerProducerMixin):
     def katara_cl(self):
         if self._katara_cl is None:
             self._katara_cl = KataraClient(
-                url=self.config_cl.katara_url(), verify=False)
+                url=self.config_cl.katara_url(),
+                verify=False,
+                timeout=HTTP_TIMEOUT,
+            )
             self._katara_cl.secret = self.config_cl.cluster_secret()
         return self._katara_cl
 
