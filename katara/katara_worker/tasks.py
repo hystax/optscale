@@ -1,6 +1,7 @@
 import json
 import os
 import boto3
+import requests
 from boto3.session import Config as BotoConfig
 from kombu import Connection as QConnection, Exchange
 from kombu.log import get_logger
@@ -24,6 +25,8 @@ LOG = get_logger(__name__)
 ACTIVITIES_EXCHANGE_NAME = 'activities-tasks'
 MAX_RETRIES = 10
 BUCKET_NAME = 'katara-reports'
+RETRIED_CLIENT_ERRORS = (408, 429)
+NO_CLOUD_ACCOUNTS_ERROR_CODE = 'OE0445'
 
 
 class KataraTaskTimeoutError(Exception):
@@ -101,9 +104,28 @@ class Base(object):
         raise NotImplementedError()
 
     def _can_continue(self, ex):
-        return not isinstance(
-            ex, KataraTaskTimeoutError
-        ) and self.body['tries_count'] < MAX_RETRIES
+        if isinstance(ex, KataraTaskTimeoutError):
+            return False
+        status = self._http_status(ex)
+        if (status is not None and 400 <= status < 500
+                and status not in RETRIED_CLIENT_ERRORS):
+            return False
+        return self.body['tries_count'] < MAX_RETRIES
+
+    def _is_no_cloud_accounts(self, ex):
+        if self._http_status(ex) != 424:
+            return False
+        try:
+            error_code = ex.response.json()['error']['error_code']
+        except (ValueError, KeyError, TypeError):
+            return False
+        return error_code == NO_CLOUD_ACCOUNTS_ERROR_CODE
+
+    @staticmethod
+    def _http_status(ex):
+        if isinstance(ex, requests.HTTPError) and ex.response is not None:
+            return ex.response.status_code
+        return None
 
     @staticmethod
     def _load_result(result):
@@ -357,11 +379,21 @@ class GenerateReportData(CheckTimeoutThreshold):
         recipient_details = schedule.get('recipient', {})
         result = self._load_result(task['result'])
         user_role = result['user_role']
-        report_data = create_report(
-            report_details.get('module_name'),
-            recipient_details.get('scope_id'),
-            user_role,
-            self.config_cl)
+        try:
+            report_data = create_report(
+                report_details.get('module_name'),
+                recipient_details.get('scope_id'),
+                user_role,
+                self.config_cl)
+        except requests.HTTPError as ex:
+            if not self._is_no_cloud_accounts(ex):
+                raise
+            LOG.info('Organization %s has no cloud accounts, '
+                     'completing task %s',
+                     recipient_details.get('scope_id'),
+                     self.body['task_id'])
+            self._complete_skipped('no_cloud_accounts', result)
+            return
         if not report_data:
             # nothing to process
             LOG.info('No report data generated, completing task %s',
