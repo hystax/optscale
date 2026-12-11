@@ -982,18 +982,25 @@ class Gcp(CloudBase):
                 'Currency "%s" is not supported' % dict(result).get("currency")
             )
         if self.pricing_data:
-            query = f"""
-                SELECT pricing_unit
-                FROM `{self._pricing_table_full_name()}`
-                WHERE TIMESTAMP_TRUNC(_PARTITIONTIME, DAY) >= TIMESTAMP("{dt}")
-                LIMIT 1
-            """
-            query_job = self.bigquery_client.query(query, **DEFAULT_KWARGS)
+            rows = []
             try:
-                list(query_job.result())[0]
+                partition_date = self._latest_pricing_partition_date
+                if partition_date is not None:
+                    query = f"""
+                        SELECT pricing_unit
+                        FROM `{self._pricing_table_full_name()}`
+                        WHERE {self._pricing_partition_filter(partition_date)}
+                        LIMIT 1
+                    """
+                    rows = list(self.bigquery_client.query(
+                        query, **DEFAULT_KWARGS).result())
             except Exception as e:
                 raise tools.cloud_adapter.exceptions.CloudSettingNotSupported(
                     f'Invalid pricing data table: {str(e)}'
+                ) from e
+            if not rows:
+                raise tools.cloud_adapter.exceptions.CloudSettingNotSupported(
+                    'Invalid pricing data table: table has no data'
                 )
 
     def _validate_standard_partition_time(self):
@@ -1428,7 +1435,33 @@ class Gcp(CloudBase):
                 sku_text = f"Custom%{sku_text}"
         return f"{prefix}{sku_text} running in {location}"
 
-    def _build_pricing_query(self, sku_desription_pattern: str) -> str:
+    @cached_property
+    def _latest_pricing_partition_date(self) -> str | None:
+        # pricing export is not updated daily, use the latest snapshot
+        query = f"""
+            SELECT MAX(_PARTITIONTIME) AS latest
+            FROM `{self._pricing_table_full_name()}`
+            WHERE _PARTITIONTIME IS NOT NULL
+        """
+        rows = list(
+            self.bigquery_client.query(query, **DEFAULT_KWARGS).result())
+        latest_partition = rows[0]["latest"] if rows else None
+        if latest_partition is None:
+            LOG.error("pricing table %s has no data",
+                      self._pricing_table_full_name())
+            return None
+        partition_date = latest_partition.strftime("%Y-%m-%d")
+        LOG.info("using pricing data from %s, last updated on %s",
+                 self._pricing_table_full_name(), partition_date)
+        return partition_date
+
+    @staticmethod
+    def _pricing_partition_filter(partition_date: str) -> str:
+        return (f'TIMESTAMP_TRUNC(_PARTITIONTIME, DAY) = '
+                f'TIMESTAMP("{partition_date}")')
+
+    def _build_pricing_query(self, sku_desription_pattern: str,
+                             partition_date: str) -> str:
         # sample query that we are building here:
         # SELECT prices.list_price
         # FROM `hystaxcom.pricing_dataset.cloud_pricing_export` prices
@@ -1439,13 +1472,13 @@ class Gcp(CloudBase):
         #             GROUP BY sku.id) inr
         # ON    prices.sku.id = inr.sku_id
         #   AND prices.export_time = inr.export_time
-        dt = self._get_billing_threshold_date()
+        partition_filter = self._pricing_partition_filter(partition_date)
         inner_query = f"""
             SELECT sku.id as sku_id, max(export_time) as export_time
             FROM `{self._pricing_table_full_name()}`
             WHERE service.id = '{COMPUTE_SERVICE_ID}'
                 AND sku.description LIKE '{sku_desription_pattern}'
-                AND TIMESTAMP_TRUNC(_PARTITIONTIME, DAY) >= TIMESTAMP("{dt}")
+                AND {partition_filter}
             GROUP BY sku.id"""
         query = f"""
             SELECT prices.list_price, prices.sku
@@ -1453,13 +1486,17 @@ class Gcp(CloudBase):
             INNER JOIN ({inner_query}) inr
                 ON prices.sku.id = inr.sku_id
                 AND prices.export_time = inr.export_time
-            WHERE TIMESTAMP_TRUNC(_PARTITIONTIME, DAY) >= TIMESTAMP("{dt}")
+            WHERE {partition_filter}
         """
         return query
 
     def _query_prices(self, sku_desription_pattern: str):
-        query = self._build_pricing_query(sku_desription_pattern)
         try:
+            partition_date = self._latest_pricing_partition_date
+            if partition_date is None:
+                return []
+            query = self._build_pricing_query(
+                sku_desription_pattern, partition_date)
             query_job = self.bigquery_client.query(query, **DEFAULT_KWARGS)
             result = query_job.result()
         except Forbidden as ex:
