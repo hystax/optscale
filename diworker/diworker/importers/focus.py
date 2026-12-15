@@ -3,6 +3,8 @@ import hashlib
 import io
 import logging
 import math
+import os
+import shutil
 import time
 import zipfile
 from collections import defaultdict
@@ -15,8 +17,8 @@ import pyarrow.parquet as pq
 from diworker.diworker.importers.base import CSVBaseReportImporter
 import tools.optscale_time as opttime
 from tools.cloud_adapter.clouds.focus import (
-    CURRENCY_COLUMN, RowNormalizer, RowParseError, detect_format,
-    effective_mapping)
+    CURRENCY_COLUMN, DEFAULT_FILE_PATTERN, RowNormalizer, RowParseError,
+    compile_user_regex, detect_format, effective_mapping)
 
 LOG = logging.getLogger(__name__)
 
@@ -34,6 +36,8 @@ PARQUET_MAGIC = b'PAR1'
 ZIP_MAGICS = (b'PK\x03\x04', b'PK\x05\x06')
 # identities of the groups of one import differ by this step
 IDENTITY_STEP = 0.001
+# total size of the report files unpacked from an uploaded archive
+MAX_UNPACKED_SIZE = 10 * 1024 ** 3
 DOT_REPLACEMENT = '．'
 DOLLAR_REPLACEMENT = '＄'
 RAW_PROJECTION = {
@@ -106,8 +110,9 @@ def split_by_days(start, end, cost):
 class FocusReportImporter(CSVBaseReportImporter):
     """Imports FOCUS files uploaded manually or found in S3-compatible
     storage.
-    A unit of import is a group of files: one uploaded file, or the files of
-    one parent directory in the bucket.
+    A unit of import is a group of files: one uploaded file, the files of
+    one directory of an uploaded archive, or the files of one parent
+    directory in the bucket.
     """
 
     def __init__(self, *args, **kwargs):
@@ -116,6 +121,10 @@ class FocusReportImporter(CSVBaseReportImporter):
         self._clean_days = None
         super().__init__(*args, **kwargs)
         self._file_keys = {}
+        # identities of the groups of an uploaded archive, oldest first
+        self._upload_identities = []
+        self._file_identities = {}
+        self._unpacked_size = 0
 
     @property
     def cloud_acc(self):
@@ -228,10 +237,111 @@ class FocusReportImporter(CSVBaseReportImporter):
             self.report_cloud_etags[report['group']] = report['group_etag']
         return path
 
+    # ---- uploaded archive ----
+
+    def unpack_report_files(self):
+        """An uploaded zip archive with anything but one CSV, e.g. a whole
+        Azure export, is imported like a bucket: its report files are
+        grouped by directory, and each group gets its own identity."""
+        path = self.report_files['reports'][0]
+        with open(path, 'rb') as f:
+            if not f.read(4).startswith(ZIP_MAGICS):
+                return
+        with zipfile.ZipFile(path) as archive:
+            members = self._archive_members(archive)
+            if (len(members) == 1 and self._is_report(members[0]) and
+                    not self._is_packed(archive, members[0])):
+                # one CSV is read from the archive as is, like in AWS exports
+                return
+            files = self._unpack_archive(archive, members, self.import_file)
+        os.remove(path)
+        if not files:
+            raise FocusImportError('zip archive contains no report files')
+        groups = defaultdict(list)
+        for f in files:
+            groups[f['key'].rsplit('/', 1)[0]].append(f)
+        # a newer export replaces the rows of an older one, like in a bucket
+        ordered = sorted(groups.items(), key=lambda g: (
+            max(f['modified'] for f in g[1]), g[0]))
+        report_paths = []
+        for i, (group_key, group_files) in enumerate(ordered):
+            identity = self.report_identity + i * IDENTITY_STEP
+            self._upload_identities.append(identity)
+            for f in sorted(group_files, key=lambda f: f['key']):
+                report_paths.append(f['path'])
+                self._file_keys[f['path']] = f['key']
+                self._file_identities[f['path']] = identity
+            LOG.info('Group %s: %s files, report identity %s', group_key,
+                     len(group_files), identity)
+        self.report_files['reports'] = report_paths
+
+    @staticmethod
+    def _archive_members(archive):
+        """Files of an archive without directories and the service files of
+        macOS."""
+        return [m for m in archive.infolist() if not m.is_dir() and
+                not m.filename.startswith('__MACOSX/') and
+                not m.filename.rsplit('/', 1)[-1].startswith('.')]
+
+    def _is_report(self, member):
+        """Whether the file name matches file_pattern, like in a bucket."""
+        file_pattern = compile_user_regex(
+            self.config.get('file_pattern') or DEFAULT_FILE_PATTERN,
+            ignore_case=True)
+        return bool(file_pattern.search(member.filename.rsplit('/', 1)[-1]))
+
+    @staticmethod
+    def _is_packed(archive, member):
+        with archive.open(member) as f:
+            return f.read(4).startswith(
+                (PARQUET_MAGIC, GZIP_MAGIC) + ZIP_MAGICS)
+
+    @staticmethod
+    def _is_zip(archive, member):
+        with archive.open(member) as f:
+            return f.read(4).startswith(ZIP_MAGICS)
+
+    def _unpack_archive(self, archive, members, key_prefix, nested=False):
+        """Unpack the report files of an archive and of the archives in it
+        to the reports dir. Returns [{path, key, modified}], where key is
+        <key_prefix>/<path in the archive>."""
+        files = []
+        for member in members:
+            key = '%s/%s' % (key_prefix, member.filename)
+            if not self._is_report(member):
+                LOG.info('Skipped %s: not a report file', key)
+                continue
+            is_zip = self._is_zip(archive, member)
+            if is_zip and nested:
+                raise FocusImportError(
+                    'archive %s is inside a nested archive' % key)
+            # file_size limits the bytes that zipfile reads from a member
+            self._unpacked_size += member.file_size
+            if self._unpacked_size > MAX_UNPACKED_SIZE:
+                raise FocusImportError(
+                    'zip archive is larger than %s GB when unpacked' % (
+                        MAX_UNPACKED_SIZE // 1024 ** 3))
+            path = self.get_new_report_path()
+            with archive.open(member) as src, open(path, 'wb') as dst:
+                shutil.copyfileobj(src, dst)
+            if not is_zip:
+                files.append({'path': path, 'key': key,
+                              'modified': member.date_time})
+                continue
+            with zipfile.ZipFile(path) as inner:
+                files.extend(self._unpack_archive(
+                    inner, self._archive_members(inner), key, nested=True))
+            os.remove(path)
+        return files
+
     # ---- import ----
 
     def load_report(self, report_path, account_id_ca_id_map,
                     report_key=None):
+        # the files of an uploaded archive have the identities of their
+        # groups
+        self.report_identity = self._file_identities.get(
+            report_path, self.report_identity)
         file_key = self._file_keys.get(report_path, self.import_file)
         LOG.info('Importing %s, report identity %s', file_key,
                  self.report_identity)
@@ -274,8 +384,7 @@ class FocusReportImporter(CSVBaseReportImporter):
     def _zip_csv_member(archive):
         """The only file of a zip archive, which must be a plain CSV like
         in AWS exports."""
-        members = [m for m in archive.infolist() if not m.is_dir() and
-                   not m.filename.startswith('__MACOSX/')]
+        members = FocusReportImporter._archive_members(archive)
         if len(members) != 1:
             raise FocusImportError(
                 'zip archive must contain one report file, found %s' %
@@ -408,9 +517,19 @@ class FocusReportImporter(CSVBaseReportImporter):
         for i in range(0, len(docs), INSERT_CHUNK_SIZE):
             self.mongo_raw.insert_many(docs[i:i + INSERT_CHUNK_SIZE])
 
+    @property
+    def _import_identities(self):
+        """Identities of the groups of an uploaded archive, or the current
+        one."""
+        return self._upload_identities or [self.report_identity]
+
     def clear_rudiments(self):
-        # an upload replaces its window here
-        if self.import_file is not None:
+        # an upload replaces its window here, when all its files are loaded;
+        # the groups of an archive replace their windows oldest first
+        if self.import_file is None:
+            return
+        for identity in self._import_identities:
+            self.report_identity = identity
             self._replace_window()
 
     def _clear_file_rudiments(self, report_key):
@@ -449,14 +568,16 @@ class FocusReportImporter(CSVBaseReportImporter):
                  start, end, deleted)
 
     def _rollback(self):
-        # the rows of the whole group go: it is imported again next time
+        # the rows of the whole group go: it is imported again next time; an
+        # uploaded archive goes as a whole, its windows are not replaced yet
         self.imported_raw_dates_map.pop(self.cloud_acc_id, None)
+        identities = self._import_identities
         deleted = self.delete_raw_expenses({
             'cloud_account_id': self.cloud_acc_id,
-            'report_identity': self.report_identity,
+            'report_identity': {'$in': identities},
         })
-        LOG.info('Rolled back %s raw expenses of report identity %s',
-                 deleted, self.report_identity)
+        LOG.info('Rolled back %s raw expenses of report identities %s',
+                 deleted, identities)
 
     # ---- clean expenses ----
 
