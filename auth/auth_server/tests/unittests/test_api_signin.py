@@ -1,6 +1,8 @@
 import os
 from unittest.mock import patch, PropertyMock
 
+from pymacaroons import Macaroon
+
 from auth.auth_server.models.models import (Type, User, Role, Assignment,
                                             Action, ActionGroup)
 from auth.auth_server.models.models import gen_salt
@@ -113,6 +115,12 @@ class TestSignIn(TestAuthBase):
         session.commit()
         self.client.token = self.get_token(user_customer.email,
                                            self.user_customer_password)
+
+    @staticmethod
+    def _mfa_caveat(token):
+        caveats = [c.caveat_id for c in
+                   Macaroon.deserialize(token).first_party_caveats()]
+        return [c for c in caveats if c.startswith('mfa:')]
 
     def test_signin_not_provided(self):
         for prop in ['token', 'provider']:
@@ -228,6 +236,9 @@ class TestSignIn(TestAuthBase):
             code, resp = self.client.signin(provider='google', token='token')
         self.assertEqual(code, 201)
         self.assertEqual(resp['user_email'], self.user_customer_email)
+        # the second factor is delegated to the provider: no challenge,
+        # the token records it
+        self.assertEqual(self._mfa_caveat(resp['token']), ['mfa:provider'])
 
     @patch.dict(os.environ, {'MICROSOFT_OAUTH_CLIENT_ID': '123'}, clear=True)
     def test_signin_existing_user_ms(self):
@@ -241,6 +252,7 @@ class TestSignIn(TestAuthBase):
                                             token='token')
         self.assertEqual(code, 201)
         self.assertEqual(resp['user_email'], self.user_customer_email)
+        self.assertEqual(self._mfa_caveat(resp['token']), ['mfa:provider'])
 
     @patch.dict(os.environ, {'MICROSOFT_OAUTH_CLIENT_ID': '123'}, clear=True)
     def test_signin_user_verified(self):
