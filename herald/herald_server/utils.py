@@ -14,7 +14,8 @@ from optscale_client.config_client.client import Client as ConfigClient
 from tools.optscale_exceptions.common_exc import WrongArgumentsException
 from tools.optscale_exceptions.http_exc import OptHTTPError
 
-tp_executor = ThreadPoolExecutor(15)
+EXECUTOR_THREADS = 15
+tp_executor = ThreadPoolExecutor(EXECUTOR_THREADS)
 
 MAX_32_INT = 2**31 - 1
 MAX_64_INT = 2**63 - 1
