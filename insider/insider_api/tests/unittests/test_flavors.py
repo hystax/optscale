@@ -1,9 +1,38 @@
 import uuid
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock, PropertyMock
 from datetime import datetime
 import mongomock
 import optscale_client.insider_client.client as insider_client
 from insider.insider_api.tests.unittests.test_api_base import TestBase
+from tools.optscale_time import utcnow_timestamp
+
+
+def patch_azure_adapter(controller_path, flavors):
+    """Replace the controller's Azure adapter with a mock knowing one
+    region (West US) and the given flavors. Returns the mock."""
+    azure = MagicMock()
+    azure.location_map = {'westus': 'West US', 'uksouth': 'UK South'}
+    azure.alias_location_map.return_value = {'US West': 'westus'}
+    azure.get_flavors_info.return_value = flavors
+    patch(controller_path + '.azure', new_callable=PropertyMock,
+          return_value=azure).start()
+    return azure
+
+
+def insert_azure_prices(mongo_client, prices):
+    """One completed discovery and one Consumption price per
+    (flavor, region, product name) in `prices`."""
+    now = utcnow_timestamp()
+    mongo_client.insider.discoveries.insert_one({
+        'cloud_type': 'azure_cnr', 'started_at': now - 200,
+        'completed_at': now - 100})
+    mongo_client.insider.azure_prices.insert_many([{
+        'armSkuName': flavor, 'armRegionName': region,
+        'productName': product, 'unitPrice': price, 'currencyCode': 'USD',
+        'type': 'Consumption', 'serviceName': 'Virtual Machines',
+        'meterId': 'meter-%s' % flavor, 'meterName': flavor,
+        'last_seen': now - 150,
+    } for flavor, region, product, price in prices])
 
 
 class TestFlavorsApi(TestBase):
@@ -231,6 +260,31 @@ class TestFlavorsApi(TestBase):
 
         code, resp = self.client.find_flavor(
             currency='BRL', **self.valid_params)
+
+    def test_find_azure_flavor_region_filter(self):
+        self.find_azure_flavor.stop()
+        azure = patch_azure_adapter(
+            'insider.insider_api.controllers.flavor.FlavorController',
+            {'Standard_B1s': {'vcpus': 1, 'name': 'Standard_B1s',
+                              'ram': 1024, 'family': 'standardBSFamily'}})
+        insert_azure_prices(self.mongo_client, [
+            ('Standard_B1s', 'westus', 'Virtual Machines BS Series', 0.1)])
+        params = {
+            'cloud_type': 'azure_cnr', 'resource_type': 'instance',
+            'cpu': 1, 'region': 'West US', 'mode': 'current',
+            'family_specs': {'source_flavor_id': 'Standard_B1s'},
+        }
+        code, resp = self.client.find_flavor(**params)
+        self.assertEqual(code, 200)
+        self.assertEqual(resp['flavor'], 'Standard_B1s')
+        # the SKU listing is requested for the resolved region only
+        azure.get_flavors_info.assert_called_once_with(location='westus')
+
+        params['region'] = 'Nowhere'
+        code, resp = self.client.find_flavor(**params)
+        self.assertEqual(code, 400)
+        self.verify_error_code(resp, 'OI0012')
+        azure.get_flavors_info.assert_called_once()
 
     def test_cloud_account_id(self):
         params = self.valid_params.copy()

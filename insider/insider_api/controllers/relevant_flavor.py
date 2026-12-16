@@ -256,15 +256,20 @@ class AzureProvider(BaseProvider):
     def _extract_memory(self, flavor):
         return flavor['ram'] / 1024
 
-    def get_azure_flavors(self):
-        return self.cloud_adapter.get_flavors_info()
+    def get_azure_flavors(self, location=None):
+        return self.cloud_adapter.get_flavors_info(location=location)
 
     @handle_credentials_error(AuthorizationException)
     def get_relevant_flavors(self, **kwargs):
         regions = self.get_regions(kwargs['region'])
+        # one SKU listing per region: the unfiltered listing covers every
+        # region of the subscription and is too big to parse comfortably
         with CachedThreadPoolExecutor(self.mongo_client) as executor:
-            flavors_future = executor.submit(self.get_azure_flavors)
-        flavors_info = flavors_future.result()
+            flavors_futures = [executor.submit(self.get_azure_flavors, region)
+                               for region in regions]
+        flavors_info = {}
+        for future in flavors_futures:
+            flavors_info.update(future.result())
         flavors = {}
         for k, v in flavors_info.items():
             if self._check_flavor(v, **kwargs):
