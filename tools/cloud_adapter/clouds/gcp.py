@@ -6,6 +6,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Dict
 import hashlib
 import logging
+import re
 
 import requests
 import requests.exceptions as requests_exceptions
@@ -158,6 +159,15 @@ STANDARD_BILLING_PREFIX = "gcp_billing_export_v1"
 VIEW_PARTITION_TIME = 'partition_time'
 
 COMPUTE_SERVICE_ID = "6F81-5844-456A"
+TPU_SERVICE_ID = "E000-3F24-B8AA"
+
+# Google converts monthly prices to hourly ones using 730 hours in a month
+HOURS_IN_PRICING_MONTH = 730
+# pricing unit of a Local SSD sku -> number of hours this unit covers
+LOCAL_SSD_PRICING_UNIT_HOURS = {
+    "GIBIBYTE_HOUR": 1,
+    "GIBIBYTE_MONTH": HOURS_IN_PRICING_MONTH,
+}
 
 LOG = logging.getLogger(__name__)
 
@@ -172,10 +182,13 @@ class InstanceType:
     }
     FAMILIES = {
         'c4a': 'General purpose',
+        'c4d': 'General purpose',
         'c4': 'General purpose',
         'c3': 'General purpose',
         'c3d': 'General purpose',
         'n4': 'General purpose',
+        'n4a': 'General purpose',
+        'n4d': 'General purpose',
         'n2': 'General purpose',
         'n2d': 'General purpose',
         'n1': 'General purpose',
@@ -185,17 +198,66 @@ class InstanceType:
         'g1': 'General purpose',
         'e2': 'Cost optimized',
         'z3': 'Storage optimized',
+        'z4d': 'Storage optimized',
+        'z4m': 'Storage optimized',
+        'c4n': 'Network optimized',
+        'm4n': 'Network optimized',
         'h3': 'Compute optimized',
+        'h4d': 'Compute optimized',
         'c2': 'Compute optimized',
         'c2d': 'Compute optimized',
         'x4': 'Memory optimized',
+        'm4': 'Memory optimized',
         'm3': 'Memory optimized',
         'm2': 'Memory optimized',
         'm1': 'Memory optimized',
+        'a4': 'Accelerator optimized',
         'a3': 'Accelerator optimized',
         'a2': 'Accelerator optimized',
         'g2': 'Accelerator optimized',
+        'g4': 'Accelerator optimized',
+        'ct3': 'Accelerator optimized',
+        'ct3p': 'Accelerator optimized',
+        'ct5l': 'Accelerator optimized',
+        'ct5lp': 'Accelerator optimized',
+        'ct5p': 'Accelerator optimized',
+        'ct6e': 'Accelerator optimized',
+        'tpu7x': 'Accelerator optimized',
     }
+    # Google doesn't offer these families on demand (only reservations, Spot or
+    # prices on request) or has no skus for them ("tpu7", it isn't the same as
+    # "tpu7x"), so there may be no on-demand price for them
+    NO_ON_DEMAND_FAMILIES = ('a4', 'a4x', 'a5x', 'tpu7', 'x4', 'x5')
+    # Compute API returns only the number of bundled Local SSD partitions.
+    # Partition sizes that differ from the default one, (family, is metal): GiB
+    # https://cloud.google.com/compute/docs/disks/local-ssd
+    DEFAULT_LOCAL_SSD_PARTITION_GB = 375
+    LOCAL_SSD_PARTITION_GB = {
+        ('c4', True): 3000,
+        ('c4d', True): 3000,
+        ('z3', False): 3000,
+        ('z3', True): 6000,
+        ('z4d', False): 3500,
+        ('z4d', True): 7000,
+        ('z4m', False): 14000,
+        ('z4m', True): 14000,
+    }
+
+    # skus of the accelerators that are charged per TPU chip or GPU
+    ACCELERATOR_SKUS = {
+        'a4': 'A4 Nvidia B200 (1 gpu slice)',
+        'ct5l': 'TpuV5e',
+        'ct5lp': 'TpuV5e',
+        'ct5p': 'TpuV5p',
+        'ct6e': 'TpuV6e',
+        'tpu7x': 'TPU7x',
+    }
+    TPU_V3_SKUS = {
+        'ct3': 'Tpu-v3 Accelerator',
+        'ct3p': 'Tpu-v3 Pod Accelerator',
+    }
+    # g4 types have 48 vCPUs per GPU, smaller ones share a single GPU
+    G4_GPU_CPU_CORES = 48
 
     def __init__(self, type_name=None, cpu_cores=None, ram_gb=None,
                  family=None, price=None, custom=False, region=None):
@@ -207,6 +269,7 @@ class InstanceType:
         self.custom = custom
         self.price = price
         self.region = region
+        self.local_ssd_gb = 0
         self.parse_family_description()
 
     def parse_family_description(self):
@@ -248,27 +311,65 @@ class InstanceType:
             if fractional_cpu is not None:
                 self.cpu_cores = fractional_cpu
 
+    @property
+    def requires_local_ssd(self):
+        # a3-ultragpu-8g-nolssd has no Local SSD
+        return self.family == "z4m" or (
+            "lssd" in self.type_name and "nolssd" not in self.type_name)
+
+    def parse_local_ssd(self, machine_type: compute.MachineType):
+        # the field is absent in google-cloud-compute older than 1.45.0
+        local_ssds = getattr(machine_type, "bundled_local_ssds", None)
+        partition_count = local_ssds.partition_count if local_ssds else 0
+        partition_gb = self.LOCAL_SSD_PARTITION_GB.get(
+            (self.family, "metal" in self.type_name.split("-")),
+            self.DEFAULT_LOCAL_SSD_PARTITION_GB)
+        self.local_ssd_gb = partition_count * partition_gb
+
+    @property
+    def accelerator_sku(self):
+        # Sku of TPU chips or GPUs the instance type is charged for and the
+        # number of such units in the instance type
+        sku = self.ACCELERATOR_SKUS.get(self.family)
+        if sku:
+            # tpu7x-standard-4t, a4-highgpu-8g
+            count = re.search(r"-(\d+)[tg](-|$)", self.type_name)
+            return (sku, int(count.group(1))) if count else None
+        if self.family in self.TPU_V3_SKUS:
+            # v3 sku is charged per VM, all VMs have 4 chips
+            return self.TPU_V3_SKUS[self.family], 1
+        if self.family == "g4":
+            if self.cpu_cores < self.G4_GPU_CPU_CORES:
+                return "1/8 vGPU no lssd", (
+                    self.cpu_cores * 8 / self.G4_GPU_CPU_CORES)
+            return "RTX 6000 96GB", self.cpu_cores / self.G4_GPU_CPU_CORES
+        return None
+
+    @property
+    def accelerator_price_only(self):
+        # CPU and Ram are included in the price of the accelerator
+        return self.accelerator_sku is not None and not (
+            self.family == "g4" and
+            self.cpu_cores >= self.G4_GPU_CPU_CORES)
+
     def parse_compute_machine_type(self, machine_type: compute.MachineType):
         self.type_name = machine_type.name
         self.parse_machine_family()
         self.parse_custom()
         self.ram_gb = machine_type.memory_mb / 1024
         self.parse_cpu_cores(machine_type)
+        self.parse_local_ssd(machine_type)
 
     def parse_ram_cpu_from_flavor_name(self):
         elements = self.type_name.split("-")
+        # handle flavors ends with one or several strings, examples:
+        # custom-2-26624-ext, c4a-highmem-4-lssd, c4-standard-288-lssd-metal
+        while len(elements) > 2 and elements[-1].isalpha():
+            elements.pop()
         ram = None
-        cpu_value = None
-        try:
-            if len(elements) > 2:
-                ram = int(elements[-1])
-            cpu_value = self._cpu_value_from_flavor()
-        except ValueError:
-            # handle flavors ends with string, examples:
-            # custom-2-26624-ext, c4a-highmem-4-lssd
-            ram = int(elements[-2])
-            cpu_value = self._cpu_value_from_flavor(
-                flavor="-".join(elements[:-1]))
+        if len(elements) > 2:
+            ram = int(elements[-1])
+        cpu_value = self._cpu_value_from_flavor(flavor="-".join(elements))
         if cpu_value:
             try:
                 self.cpu_cores = self.SHARED_CPU_VALUES.get(
@@ -300,17 +401,21 @@ class MachineFamilyResourcePrice:
     def __init__(self):
         self.vcpu_price = None
         self.ram_gb_price = None
+        self.local_ssd_gb_price = None
 
     def set_price(self, sku_text: str, price: float):
         if "Core" in sku_text:
             self.vcpu_price = price
         elif "Ram" in sku_text:
             self.ram_gb_price = price
+        elif "Local SSD" in sku_text:
+            self.local_ssd_gb_price = price
         else:
             LOG.warning("unknown resource type for sku text %s", sku_text)
 
     def __str__(self) -> str:
-        return f"cpu: {self.vcpu_price} ram: {self.ram_gb_price}"
+        return f"cpu: {self.vcpu_price} ram: {self.ram_gb_price} " \
+               f"local ssd: {self.local_ssd_gb_price}"
 
 
 class GcpResource:
@@ -1378,10 +1483,17 @@ class Gcp(CloudBase):
     # find out how many CPU cores and GBs of ram this instance type has,
     # how much 1 CPU core and 1GB of ram costs for the "e2" machine family
     # and do the math.
+    # Instance types with bundled Local SSD ("c4-standard-4-lssd") are also
+    # charged for each GB of the disks. "c3" and "c3d" don't have their own Local
+    # SSD skus and are charged by the common one. If we don't know the price or
+    # the size of the disks the price includes only CPU and Ram.
     # There are some exceptions to this. "g1" and "f1" instances do not allow custom
     # numbers of CPU and Ram and are billed per instance as a whole.
     # M2 instances are "extra memory" instances and are billed as "m1" instances plus
     # some premium for the additional Cpu and Ram.
+    # TPU, "a4" and small "g4" instances are billed per accelerator, its price
+    # includes CPU and Ram. Larger "g4" are billed for CPU, Ram and GPU.
+    # The price of "a2", "a3" and "g2" instances doesn't include GPU.
 
     def _pricing_table_full_name(self) -> str:
         return f"{self.pricing_project_id}.{self.pricing_dataset}.{self.pricing_table}"
@@ -1393,24 +1505,55 @@ class Gcp(CloudBase):
             "A3 Instance": "a3",
             "C2D AMD Instance": "c2d",
             "Compute optimized": "c2",
+            # used in newer regions, e.g. Berlin, Dallas
+            "Compute optimized Instance": "c2",
             "C3 Instance": "c3",
             "C3D Instance": "c3d",
             "C4 Instance": "c4",
             "C4A Arm Instance": "c4a",
+            # Local SSD sku description doesn't contain "Arm"
+            "C4A Instance": "c4a",
+            "C4D Instance": "c4d",
+            "C4N Instance": "c4n",
             "E2 Instance": "e2",
             "G2 Instance": "g2",
+            "G4 Instance": "g4",
+            "H3 Instance": "h3",
+            "H4D Instance": "h4d",
+            "H4D-Megamem-192 Instance": "h4d-megamem-192",
             "Memory-optimized Instance": "m1",
             "Memory Optimized Upgrade Premium for Memory-optimized Instance": "m2",
             "M3 Memory-optimized Instance": "m3",
+            "M4 Instance": "m4",
+            "M4Ultramem224 Instance": "m4-ultramem-224",
+            "M4N Instance": "m4n",
+            # m4n-ultramem-224 has its own rates, higher than the rest of m4n.
+            # Google omits the space in the description of its Ram sku
+            "M4NUltramem224 Instance": "m4n-ultramem-224",
+            "M4NUltramem224Instance": "m4n-ultramem-224",
             "N1 Predefined Instance": "n1",
             "N2 Instance": "n2",
             "N2D AMD Instance": "n2d",
             "N4 Instance": "n4",
+            "N4A Instance": "n4a",
+            "N4D Instance": "n4d",
             "T2D AMD Instance": "t2d",
             "T2A Arm Instance": "t2a",
             "X4 Instance": "x4",
             "Z3 Instance": "z3",
+            "Z4D-HIGHMEM-STANDARDLSSD Instance": "z4d-standardlssd",
+            "Z4D-HIGHMEM-HIGHLSSD Instance": "z4d-highlssd",
+            "Z4M Instance": "z4m",
         }
+
+    # descriptions of these skus don't contain machine family:
+    # - SSD backed Local Storage (several regions)
+    # - SSD backed Local Storage in Netherlands
+    COMMON_LOCAL_SSD_SKU = "SSD backed Local Storage"
+    COMMON_LOCAL_SSD_FAMILIES = ("c3", "c3d")
+
+    # names of areas in descriptions of TPU v3 skus by region prefix
+    TPU_V3_AREAS = {"us": "USA", "europe": "Europe", "asia": "Asia"}
 
     @cached_property
     def _special_machine_series_descriptions(self) -> dict:
@@ -1461,9 +1604,11 @@ class Gcp(CloudBase):
                 f'TIMESTAMP("{partition_date}")')
 
     def _build_pricing_query(self, sku_desription_pattern: str,
-                             partition_date: str) -> str:
+                             partition_date: str,
+                             service_id: str=COMPUTE_SERVICE_ID,
+                             region: str=None) -> str:
         # sample query that we are building here:
-        # SELECT prices.list_price
+        # SELECT prices.list_price, prices.sku, prices.pricing_unit
         # FROM `hystaxcom.pricing_dataset.cloud_pricing_export` prices
         # INNER JOIN (SELECT sku.id as sku_id, max(export_time) as export_time
         #             FROM `hystaxcom.pricing_dataset.cloud_pricing_export`
@@ -1473,15 +1618,22 @@ class Gcp(CloudBase):
         # ON    prices.sku.id = inr.sku_id
         #   AND prices.export_time = inr.export_time
         partition_filter = self._pricing_partition_filter(partition_date)
+        region_filter = ""
+        if region:
+            # for skus which description may not contain location
+            region_filter = f"""
+                AND EXISTS (SELECT 1
+                            FROM UNNEST(geo_taxonomy.regions) AS sku_region
+                            WHERE LOWER(sku_region) = '{region}')"""
         inner_query = f"""
             SELECT sku.id as sku_id, max(export_time) as export_time
             FROM `{self._pricing_table_full_name()}`
-            WHERE service.id = '{COMPUTE_SERVICE_ID}'
+            WHERE service.id = '{service_id}'
                 AND sku.description LIKE '{sku_desription_pattern}'
-                AND {partition_filter}
+                AND {partition_filter}{region_filter}
             GROUP BY sku.id"""
         query = f"""
-            SELECT prices.list_price, prices.sku
+            SELECT prices.list_price, prices.sku, prices.pricing_unit
             FROM `{self._pricing_table_full_name()}` prices
             INNER JOIN ({inner_query}) inr
                 ON prices.sku.id = inr.sku_id
@@ -1490,13 +1642,14 @@ class Gcp(CloudBase):
         """
         return query
 
-    def _query_prices(self, sku_desription_pattern: str):
+    def _query_prices(self, sku_desription_pattern: str,
+                      service_id: str=COMPUTE_SERVICE_ID, region: str=None):
         try:
             partition_date = self._latest_pricing_partition_date
             if partition_date is None:
                 return []
             query = self._build_pricing_query(
-                sku_desription_pattern, partition_date)
+                sku_desription_pattern, partition_date, service_id, region)
             query_job = self.bigquery_client.query(query, **DEFAULT_KWARGS)
             result = query_job.result()
         except Forbidden as ex:
@@ -1513,19 +1666,27 @@ class Gcp(CloudBase):
         highest_price = row.list_price["tiered_rates"][0][amount_field]
         return highest_price
 
+    @staticmethod
+    def _get_hourly_local_ssd_price(price: float, pricing_unit: str):
+        hours = LOCAL_SSD_PRICING_UNIT_HOURS.get(pricing_unit)
+        if hours is None:
+            LOG.warning("unknown Local SSD pricing unit %s", pricing_unit)
+            return None
+        return price / hours
+
     def _parse_machine_family(self, row) -> (str, str):
         # - take sku description:
         #     M3 Memory-optimized Instance Core running in Las Vegas
         # - remove location part starting from "running":
         #     M3 Memory-optimized Instance Core
-        # - remove sku type related words "Custom", "Core", "Ram":
+        # - remove sku type related words "Custom", "Core", "Ram", "Local SSD":
         #    M3 Memory-optimized Instance
         # - lookup the remaining string in the map and get the family name (m3):
         #    M3 Memory-optimized Instance
         sku_description = row.sku["description"]
         custom = 'Custom' in sku_description
         sku_description = sku_description.split('running')[0]
-        for param in ["Core", "Ram", "Custom"]:
+        for param in ["Core", "Ram", "Local SSD", "Custom"]:
             sku_description = sku_description.replace(param + " ", "")
         sku_description = sku_description.rstrip()
         machine_family = self._resource_priced_machine_series_descriptions.get(
@@ -1552,8 +1713,29 @@ class Gcp(CloudBase):
             prices[("m2", False)].ram_gb_price += prices[
                 ("m1", False)].ram_gb_price
 
+    def _update_common_local_ssd_prices(
+            self, prices: Dict[Tuple[str, bool], MachineFamilyResourcePrice],
+            region: str, usd: bool=True):
+        family_prices = [
+            prices[(family, False)]
+            for family in self.COMMON_LOCAL_SSD_FAMILIES
+            if (family, False) in prices and
+            prices[(family, False)].local_ssd_gb_price is None]
+        if not family_prices:
+            return
+        for row in self._query_prices(
+                f"{self.COMMON_LOCAL_SSD_SKU}%", region=region):
+            # skip "SSD backed Local Storage attached to Spot Preemptible VMs"
+            if row.sku["description"].split(" in ")[0] != (
+                    self.COMMON_LOCAL_SSD_SKU):
+                continue
+            price = self._get_hourly_local_ssd_price(
+                self._parse_price(row, usd), row.pricing_unit)
+            for family_price in family_prices:
+                family_price.local_ssd_gb_price = price
+
     def _get_machine_family_resource_prices(
-        self, region: str, usd: bool=True
+        self, region: str, usd: bool=True, local_ssd: bool=True
     ) -> Dict[Tuple, MachineFamilyResourcePrice]:
 
         def _get_prices(sku_pattern, inst_family_prices):
@@ -1566,10 +1748,13 @@ class Gcp(CloudBase):
                     sku_text, price)
             return inst_family_prices
 
-        # get per-cpu and per-ram-gb prices for machine families
+        # get per-cpu, per-ram-gb and per-local-ssd-gb prices for machine families
         locations = self._get_region_locations(region)
         instance_family_prices = defaultdict(MachineFamilyResourcePrice)
-        for sku_text in ("Core", "Ram"):
+        sku_texts = ["Core", "Ram"]
+        if local_ssd:
+            sku_texts.append("Local SSD")
+        for sku_text in sku_texts:
             for location in locations:
                 sku_desription_pattern = self._build_sku_description_pattern(
                     sku_text, location, wildcard_prefix=True
@@ -1579,9 +1764,15 @@ class Gcp(CloudBase):
                     if not machine_family:
                         continue
                     price = self._parse_price(row, usd)
+                    if sku_text == "Local SSD":
+                        price = self._get_hourly_local_ssd_price(
+                            price, row.pricing_unit)
                     instance_family_prices[machine_family].set_price(
                         sku_text, price)
         self._update_m2_prices(instance_family_prices)
+        if local_ssd:
+            self._update_common_local_ssd_prices(
+                instance_family_prices, region, usd)
         return instance_family_prices
 
     def _get_special_instance_type_prices(
@@ -1602,6 +1793,30 @@ class Gcp(CloudBase):
                     price = self._parse_price(row, usd)
                     instance_type_prices[instance_type] = price
         return instance_type_prices
+
+    def _get_accelerator_prices(
+            self, region: str, instance_types: Dict[str, InstanceType],
+            usd: bool=True) -> dict:
+        # get prices of TPU chips and GPUs used by the given instance types
+        accelerator_prices = {}
+        skus = {x.accelerator_sku[0] for x in instance_types.values()
+                if x.accelerator_sku}
+        for sku_text in sorted(skus):
+            if sku_text in InstanceType.TPU_V3_SKUS.values():
+                # "Tpu-v3 Accelerator Europe"
+                area = self.TPU_V3_AREAS.get(region.split("-")[0])
+                queries = [(f"{sku_text} {area}", TPU_SERVICE_ID)]
+            else:
+                queries = [
+                    (self._build_sku_description_pattern(
+                        sku_text, location, wildcard_prefix=False),
+                     COMPUTE_SERVICE_ID)
+                    for location in self._get_region_locations(region)]
+            for sku_desription_pattern, service_id in queries:
+                for row in self._query_prices(
+                        sku_desription_pattern, service_id):
+                    accelerator_prices[sku_text] = self._parse_price(row, usd)
+        return accelerator_prices
 
     def get_instance_types(self, region: str) -> Dict[str, InstanceType]:
         request = compute.AggregatedListMachineTypesRequest(
@@ -1626,7 +1841,9 @@ class Gcp(CloudBase):
     ) -> float:
         cpu_price = instance_type.cpu_cores * resource_prices.vcpu_price
         ram_price = instance_type.ram_gb * resource_prices.ram_gb_price
-        return cpu_price + ram_price
+        local_ssd_price = instance_type.local_ssd_gb * (
+            resource_prices.local_ssd_gb_price or 0)
+        return cpu_price + ram_price + local_ssd_price
 
     def get_instance_type_by_name(
             self, region: str, flavor: str) -> Dict[str, InstanceType]:
@@ -1644,22 +1861,54 @@ class Gcp(CloudBase):
         return result
 
     @staticmethod
+    def _get_instance_type_resource_prices(
+            instance_type: InstanceType, machine_family_prices: dict):
+        elements = instance_type.type_name.split("-")
+        # some instance types have their own rates instead of the family ones:
+        # h4d-megamem-192-lssd -> h4d-megamem-192
+        # z4d-highmem-384-standardlssd-metal -> z4d-standardlssd
+        names = ["-".join(elements[:3])]
+        if len(elements) > 3:
+            names.append(f"{instance_type.family}-{elements[3]}")
+        names.append(instance_type.family)
+        for name in names:
+            prices = machine_family_prices.get((name, instance_type.custom))
+            if prices:
+                return prices
+        return None
+
+    @staticmethod
     def get_instance_type_price(
         instance_type: InstanceType,
         instance_type_prices: dict,
         machine_family_prices: dict,
+        accelerator_prices: dict=None,
     ) -> float:
         instance_type_price = instance_type_prices.get(instance_type.type_name)
         if instance_type_price is not None:
             return instance_type_price
-        machine_family = instance_type.family
-        custom = instance_type.custom
-        resource_prices = machine_family_prices.get((machine_family, custom))
+        accelerator_cost = 0
+        if instance_type.accelerator_sku:
+            sku_text, count = instance_type.accelerator_sku
+            accelerator_price = (accelerator_prices or {}).get(sku_text)
+            if not accelerator_price:
+                return None
+            accelerator_cost = accelerator_price * count
+            if instance_type.accelerator_price_only:
+                return accelerator_cost
+        resource_prices = Gcp._get_instance_type_resource_prices(
+            instance_type, machine_family_prices)
         if not resource_prices:
             return None
         if not resource_prices.vcpu_price or not resource_prices.ram_gb_price:
             return None
-        return Gcp.get_instance_type_resource_based_price(
+        if instance_type.requires_local_ssd and not (
+                instance_type.local_ssd_gb and
+                resource_prices.local_ssd_gb_price):
+            LOG.warning(
+                "Local SSD cost is not included in the price of %s in %s",
+                instance_type.type_name, instance_type.region)
+        return accelerator_cost + Gcp.get_instance_type_resource_based_price(
             instance_type, resource_prices
         )
 
@@ -1846,10 +2095,24 @@ class Gcp(CloudBase):
             self, region: str, source_flavor_id: str=None, mode: str=None,
             cpu: float=0, use_usd_price: bool=True) -> Dict[str, dict]:
         instance_types = self.get_instance_types(region)
+        if source_flavor_id:
+            # source flavor is compared only with the types of its own family,
+            # don't request prices for the rest
+            source_type = InstanceType(source_flavor_id)
+            source_type.parse_machine_family()
+            instance_types = {
+                name: instance_type
+                for name, instance_type in instance_types.items()
+                if instance_type.family == source_type.family}
+        local_ssd = any(
+            x.local_ssd_gb or x.requires_local_ssd
+            for x in instance_types.values())
         machine_family_prices = self._get_machine_family_resource_prices(
-            region, use_usd_price)
+            region, use_usd_price, local_ssd)
         instance_type_prices = self._get_special_instance_type_prices(
             region, use_usd_price)
+        accelerator_prices = self._get_accelerator_prices(
+            region, instance_types, use_usd_price)
         if self._is_custom_flavor(source_flavor_id) or (
                 mode != "current" and source_flavor_id):
             custom_types = self.get_custom_instance_types(
@@ -1860,12 +2123,18 @@ class Gcp(CloudBase):
         result = {}
         for instance_type_name, instance_type in instance_types.items():
             price = self.get_instance_type_price(
-                instance_type, instance_type_prices, machine_family_prices
+                instance_type, instance_type_prices, machine_family_prices,
+                accelerator_prices
             )
             if price is None:
-                LOG.warning(
-                    f"failed to dicover price for {instance_type_name} in {region}"
-                )
+                if instance_type.family in (
+                        InstanceType.NO_ON_DEMAND_FAMILIES):
+                    LOG.info("no on-demand price for %s in %s",
+                             instance_type_name, region)
+                else:
+                    LOG.warning(
+                        f"failed to dicover price for {instance_type_name} in {region}"
+                    )
                 continue
             instance_type.price = price
             result[instance_type_name] = instance_type.to_dict()
@@ -1995,6 +2264,11 @@ class Gcp(CloudBase):
                 "latitude": -6.2,
                 "longitude": 106.816667,
                 "name": "Jakarta",
+            },
+            "asia-southeast3": {
+                "latitude": 13.7563,
+                "longitude": 100.5018,
+                "name": "Bangkok",
             },
             "australia-southeast1": {
                 "latitude": -33.867778,
@@ -2165,6 +2439,11 @@ class Gcp(CloudBase):
                 "longitude": -115.136389,
                 "name": "Las Vegas",
             },
+            "us-west8": {
+                "latitude": 33.448333,
+                "longitude": -112.073889,
+                "name": "Phoenix",
+            },
         }
 
     @staticmethod
@@ -2206,10 +2485,21 @@ class Gcp(CloudBase):
         self._add_global_coordinates(coordinates)
         return coordinates
 
+    # Names of regions that are used in descriptions of some skus in addition to
+    # the region's name and alias, e.g. "E2 Instance Core running in Virginia",
+    # but "C4D Instance Core running in Northern Virginia"
+    EXTRA_SKU_LOCATIONS = {
+        "asia-northeast1": ["Japan"],
+        "me-west1": ["Israel", "TelAviv"],
+        "us-east4": ["Virginia"],
+    }
+
     @cached_property
     def _region_locations(self) -> dict:
         result = defaultdict(list)
         for region, coords in self._get_regions_coordinates().items():
+            # prices for the main name take precedence over the extra ones
+            result[region].extend(self.EXTRA_SKU_LOCATIONS.get(region, []))
             result[region].append(coords["name"])
             alias = coords.get("alias")
             if alias:

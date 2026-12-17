@@ -224,6 +224,57 @@ class TestFlavorsApi(TestBase):
             "ram": 26.0,
         })
 
+    def test_gcp_local_ssd_metal(self):
+        gcp = patch("insider.insider_api.controllers."
+                    "flavor.FlavorController.gcp").start()
+        gcp.get_instance_types_priced.return_value = {
+            "c4-standard-192-lssd": {
+                "cpu_cores": 192,
+                "family": "c4",
+                "price": 12.1,
+                "ram_gb": 720.0,
+            },
+            "c4-standard-288-lssd-metal": {
+                "cpu_cores": 288,
+                "family": "c4",
+                "price": 18.2,
+                "ram_gb": 1080.0,
+            },
+        }
+        gcp.get_instance_types_priced.__name__ = "get_instance_types_priced"
+        gcp_params = {
+            "cloud_type": "gcp_cnr",
+            "resource_type": "instance",
+            "region": "test",
+            "mode": "current",
+            "family_specs": {"source_flavor_id": "c4-standard-288-lssd-metal"},
+        }
+        code, resp = self.client.find_flavor(**gcp_params)
+        self.assertEqual(code, 200)
+        self.assertEqual(resp, {
+            "cpu": 288,
+            "flavor": "c4-standard-288-lssd-metal",
+            "price": 18.2,
+            "ram": 1080.0,
+        })
+
+        gcp_params = {
+            "cloud_type": "gcp_cnr",
+            "resource_type": "instance",
+            "cpu": 192,
+            "region": "test",
+            "mode": "search_relevant",
+            "family_specs": {"source_flavor_id": "c4-standard-288-lssd-metal"},
+        }
+        code, resp = self.client.find_flavor(**gcp_params)
+        self.assertEqual(code, 200)
+        self.assertEqual(resp, {
+            "cpu": 192,
+            "flavor": "c4-standard-192-lssd",
+            "price": 12.1,
+            "ram": 720.0,
+        })
+
     def test_find_azure_flavor_currency(self):
         code, resp = self.client.find_flavor(
             currency=0, **self.valid_params)
