@@ -1,12 +1,13 @@
 import json
 import os
 import boto3
+import requests
 from boto3.session import Config as BotoConfig
 from kombu import Connection as QConnection, Exchange
 from kombu.log import get_logger
 from kombu.pools import producers
 
-from katara.katara_worker.consts import TaskState
+from katara.katara_worker.consts import HTTP_TIMEOUT, TaskState
 from katara.katara_worker.reports_generators.base import (
     MODULE_NAME_EMAIL_TEMPLATE
 )
@@ -23,15 +24,12 @@ LOG = get_logger(__name__)
 
 ACTIVITIES_EXCHANGE_NAME = 'activities-tasks'
 MAX_RETRIES = 10
-MAX_UPDATE_THRESHOLD = 60 * 60
 BUCKET_NAME = 'katara-reports'
+RETRIED_CLIENT_ERRORS = (408, 429)
+NO_CLOUD_ACCOUNTS_ERROR_CODE = 'OE0445'
 
 
 class KataraTaskTimeoutError(Exception):
-    pass
-
-
-class KataraError(Exception):
     pass
 
 
@@ -52,7 +50,10 @@ class Base(object):
     def rest_cl(self):
         if self._rest_cl is None:
             self._rest_cl = RestClient(
-                url=self.config_cl.restapi_url(), verify=False)
+                url=self.config_cl.restapi_url(),
+                verify=False,
+                timeout=HTTP_TIMEOUT,
+            )
             self._rest_cl.secret = self.config_cl.cluster_secret()
         return self._rest_cl
 
@@ -60,7 +61,10 @@ class Base(object):
     def auth_cl(self):
         if self._auth_cl is None:
             self._auth_cl = AuthClient(
-                url=self.config_cl.auth_url(), verify=False)
+                url=self.config_cl.auth_url(),
+                verify=False,
+                timeout=HTTP_TIMEOUT,
+            )
             self._auth_cl.secret = self.config_cl.cluster_secret()
         return self._auth_cl
 
@@ -68,7 +72,10 @@ class Base(object):
     def katara_cl(self):
         if self._katara_cl is None:
             self._katara_cl = KataraClient(
-                url=self.config_cl.katara_url(), verify=False)
+                url=self.config_cl.katara_url(),
+                verify=False,
+                timeout=HTTP_TIMEOUT,
+            )
             self._katara_cl.secret = self.config_cl.cluster_secret()
         return self._katara_cl
 
@@ -97,9 +104,28 @@ class Base(object):
         raise NotImplementedError()
 
     def _can_continue(self, ex):
-        return not isinstance(
-            ex, KataraTaskTimeoutError
-        ) and self.body['tries_count'] < MAX_RETRIES
+        if isinstance(ex, KataraTaskTimeoutError):
+            return False
+        status = self._http_status(ex)
+        if (status is not None and 400 <= status < 500
+                and status not in RETRIED_CLIENT_ERRORS):
+            return False
+        return self.body['tries_count'] < MAX_RETRIES
+
+    def _is_no_cloud_accounts(self, ex):
+        if self._http_status(ex) != 424:
+            return False
+        try:
+            error_code = ex.response.json()['error']['error_code']
+        except (ValueError, KeyError, TypeError):
+            return False
+        return error_code == NO_CLOUD_ACCOUNTS_ERROR_CODE
+
+    @staticmethod
+    def _http_status(ex):
+        if isinstance(ex, requests.HTTPError) and ex.response is not None:
+            return ex.response.status_code
+        return None
 
     @staticmethod
     def _load_result(result):
@@ -108,6 +134,15 @@ class Base(object):
         if isinstance(result, str):
             result = json.loads(result)
         return result
+
+    def _complete_skipped(self, reason, result=None):
+        result = dict(result or {}, skip_reason=reason)
+        self.katara_cl.task_update(
+            self.body['task_id'],
+            result=json.dumps(result),
+            state=TaskState.COMPLETED,
+        )
+        self.message.ack()
 
     def _handle_exception(self, ex):
         if self._can_continue(ex):
@@ -155,10 +190,13 @@ class UpdateTimeout(Continue):
 
 class CheckTimeoutThreshold(UpdateTimeout):
     def execute(self):
-        # MAX_UPDATE_THRESHOLD from last step execution exceeded
-        if (utcnow_timestamp() - self.body['last_update'] >
-                MAX_UPDATE_THRESHOLD):
-            raise KataraTaskTimeoutError()
+        # task timeout from last step execution exceeded
+        elapsed = utcnow_timestamp() - self.body['last_update']
+        task_timeout = self.config_cl.katara_worker_task_timeout()
+        if elapsed > task_timeout:
+            raise KataraTaskTimeoutError(
+                f'{elapsed} s since the previous step, '
+                f'limit {task_timeout} s')
         super().execute()
 
 
@@ -202,8 +240,10 @@ class GetScopes(CheckTimeoutThreshold):
         org_id = recipient['scope_id']
         _, org = self.rest_cl.organization_get(org_id)
         if org.get('disabled'):
-            self.body['disabled'] = True
-            raise KataraError(f"Organization {org_id} disabled")
+            LOG.info('Organization %s disabled, completing task %s',
+                     org_id, self.body['task_id'])
+            self._complete_skipped('organization_disabled')
+            return
         _, org_pool = self.rest_cl.pool_get(org['pool_id'], children=True)
         scope_ids = [recipient['scope_id']]
         if org_pool['children']:
@@ -339,11 +379,21 @@ class GenerateReportData(CheckTimeoutThreshold):
         recipient_details = schedule.get('recipient', {})
         result = self._load_result(task['result'])
         user_role = result['user_role']
-        report_data = create_report(
-            report_details.get('module_name'),
-            recipient_details.get('scope_id'),
-            user_role,
-            self.config_cl)
+        try:
+            report_data = create_report(
+                report_details.get('module_name'),
+                recipient_details.get('scope_id'),
+                user_role,
+                self.config_cl)
+        except requests.HTTPError as ex:
+            if not self._is_no_cloud_accounts(ex):
+                raise
+            LOG.info('Organization %s has no cloud accounts, '
+                     'completing task %s',
+                     recipient_details.get('scope_id'),
+                     self.body['task_id'])
+            self._complete_skipped('no_cloud_accounts', result)
+            return
         if not report_data:
             # nothing to process
             LOG.info('No report data generated, completing task %s',
@@ -430,6 +480,5 @@ class SetFailed(Base):
         _, org = self.rest_cl.organization_get(org_id)
         self.katara_cl.task_update(
             self.body['task_id'], state=TaskState.ERROR)
-        if not self.body.get('disabled'):
-            self.publish_activities_task(org['id'])
+        self.publish_activities_task(org['id'])
         self.message.ack()

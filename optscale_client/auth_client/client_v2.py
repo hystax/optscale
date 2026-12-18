@@ -4,12 +4,31 @@ from optscale_client.auth_client.client import Client as Client_v1
 
 
 class Client(Client_v1):
-    def __init__(self, address="127.0.0.1", port="80", api_version="v2",
-                 url=None, http_provider=None, token='', secret='',
-                 verify=True, ip=None):
-        super().__init__(address=address, port=port, api_version=api_version,
-                         url=url, http_provider=http_provider, token=token,
-                         secret=secret, verify=verify, ip=ip)
+    def __init__(
+        self,
+        address="127.0.0.1",
+        port="80",
+        api_version="v2",
+        url=None,
+        http_provider=None,
+        token='',
+        secret='',
+        verify=True,
+        ip=None,
+        timeout=None,
+    ):
+        super().__init__(
+            address=address,
+            port=port,
+            api_version=api_version,
+            url=url,
+            http_provider=http_provider,
+            token=token,
+            secret=secret,
+            verify=verify,
+            ip=ip,
+            timeout=timeout,
+        )
 
     def get(self, url, body=None):
         if body:

@@ -1,5 +1,6 @@
 import os
 from currency_symbols.currency_symbols import CURRENCY_SYMBOLS_MAP
+from katara.katara_worker.consts import HTTP_TIMEOUT
 from optscale_client.auth_client.client_v2 import Client as AuthClient
 from optscale_client.rest_api_client.client_v2 import Client as RestClient
 
@@ -25,7 +26,10 @@ class Base(object):
     def rest_cl(self):
         if self._rest_cl is None:
             self._rest_cl = RestClient(
-                url=self.config_cl.restapi_url(), verify=False)
+                url=self.config_cl.restapi_url(),
+                verify=False,
+                timeout=HTTP_TIMEOUT,
+            )
             self._rest_cl.secret = self.config_cl.cluster_secret()
         return self._rest_cl
 
@@ -33,7 +37,10 @@ class Base(object):
     def auth_cl(self):
         if self._auth_cl is None:
             self._auth_cl = AuthClient(
-                url=self.config_cl.auth_url(), verify=False)
+                url=self.config_cl.auth_url(),
+                verify=False,
+                timeout=HTTP_TIMEOUT,
+            )
             self._auth_cl.secret = self.config_cl.cluster_secret()
         return self._auth_cl
 
