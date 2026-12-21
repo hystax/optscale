@@ -62,7 +62,7 @@ class Node:
 
     @property
     def is_cloud_deployed(self):
-        return self.provider_id is not None
+        return self.provider is not None
 
     def as_dict(self):
         return {
@@ -166,12 +166,19 @@ class NodesProvider:
         config = self.cloud_acc.get('config')
         custom_price = config.get("custom_price")
 
+        raw_nodes = {}
         for name, metric in node_metrics.items():
             if 'name' not in metric:
                 metric['name'] = name
-            node = Node(**metric, cost_model=self.default_cost_model,
-                        hourly_price=self.default_hourly_price,
-                        custom_price=custom_price)
+            raw_nodes[name] = Node(
+                **metric, cost_model=self.default_cost_model,
+                hourly_price=self.default_hourly_price,
+                custom_price=custom_price)
+        any_cloud_deployed = any(
+            node.is_cloud_deployed for node in raw_nodes.values()
+        )
+        skipped_nodes = []
+        for name, node in raw_nodes.items():
             if node.is_cloud_deployed and not custom_price:
                 key = (node.provider, node.flavor, node.region, node.os_type)
                 prices = prices_cache.get(key)
@@ -209,6 +216,9 @@ class NodesProvider:
                              'Flavor based cost model will be used', node)
             elif not node.is_cloud_deployed:
                 if custom_price is False:
+                    if any_cloud_deployed:
+                        skipped_nodes.append(name)
+                        continue
                     raise PriceCollectionException(
                         f"Node {node} is not detected as cloud deployed. "
                         f"Update cloud account to use default cost model")
@@ -217,6 +227,10 @@ class NodesProvider:
                 LOG.info('Detected local node %s. '
                          'Default cost model will be used', node)
             self._nodes[name] = node
+        if skipped_nodes:
+            LOG.warning(
+                'Skipping %s nodes - no provider info available: %s',
+                len(skipped_nodes), skipped_nodes)
         self.set_custom_price(custom_price)
 
     def set_custom_price(self, custom_price):
