@@ -81,6 +81,8 @@ class AWSReportImporter(CSVBaseReportImporter):
             'Load Balancer': []
         }
         self.import_start_ts = int(opttime.utcnow().timestamp())
+        # region filters by cloud account id, see get_linked_account_map
+        self._region_filters = {}
 
     @cached_property
     def strip_edp(self):
@@ -91,9 +93,8 @@ class AWSReportImporter(CSVBaseReportImporter):
     def use_edp_discount(self):
         return self.cloud_acc['config'].get('use_edp_discount', False)
 
-    @cached_property
-    def _region_filter(self):
-        config = self.cloud_acc['config']
+    @staticmethod
+    def _get_region_filter(config):
         included = config.get('included_regions')
         excluded = config.get('excluded_regions')
         if included:
@@ -102,10 +103,11 @@ class AWSReportImporter(CSVBaseReportImporter):
             return ('exclude', set(excluded))
         return None
 
-    def _is_region_allowed(self, region):
-        if not region or self._region_filter is None:
+    def _is_region_allowed(self, cloud_account_id, region):
+        region_filter = self._region_filters.get(cloud_account_id)
+        if not region or region_filter is None:
             return True
-        mode, regions = self._region_filter
+        mode, regions = region_filter
         return region in regions if mode == 'include' else region not in regions
 
     @staticmethod
@@ -229,12 +231,20 @@ class AWSReportImporter(CSVBaseReportImporter):
         return filters
 
     def get_linked_account_map(self):
-        org_id = self.cloud_acc['organization_id']
+        cloud_acc = self.cloud_acc
+        org_id = cloud_acc['organization_id']
         _, linked_accs = self.rest_cl.cloud_account_list(
             org_id, only_linked=True, auto_import=True, type='aws_cnr')
         account_id_ca_id_map = {x['account_id']: x['id']
                                 for x in linked_accs['cloud_accounts']}
-        account_id_ca_id_map[self.cloud_acc['account_id']] = self.cloud_acc_id
+        account_id_ca_id_map[cloud_acc['account_id']] = self.cloud_acc_id
+        # the report contains expenses of linked accounts, each account is
+        # filtered by its own regions settings
+        self._region_filters = {
+            x['id']: self._get_region_filter(x.get('config') or {})
+            for x in linked_accs['cloud_accounts']}
+        self._region_filters[self.cloud_acc_id] = self._get_region_filter(
+            cloud_acc['config'])
         return account_id_ca_id_map
 
     def load_report(self, report_path, account_id_ca_id_map, report_key=None):
@@ -414,9 +424,12 @@ class AWSReportImporter(CSVBaseReportImporter):
                     skipped_accounts.add(row['lineItem/UsageAccountId'])
                     continue
 
-                if not self._is_region_allowed(row.get('product/region')):
-                    continue
                 self.detected_cloud_accounts.add(cloud_account_id)
+                # region may be specified only in region code for CUR 2.0
+                region = (row.get('product/region') or
+                          row.get('product/regionCode'))
+                if not self._is_region_allowed(cloud_account_id, region):
+                    continue
                 record_number += 1
                 row['_rec_n'] = record_number
                 row['cloud_account_id'] = cloud_account_id
@@ -456,6 +469,25 @@ class AWSReportImporter(CSVBaseReportImporter):
                 self.update_raw_records(chunk)
         return billing_period, skipped_accounts
 
+    def _get_rows_skipped_by_region(self, expense_chunk, account_id_ca_id_map):
+        # filter rows before processing of columns
+        skipped_rows = set()
+        if not any(self._region_filters.values()):
+            return skipped_rows
+        regions = expense_chunk.get('product/region', {})
+        region_codes = expense_chunk.get('product/regionCode', {})
+        for n, account_id in expense_chunk.get(
+                'lineItem/UsageAccountId', {}).items():
+            # region may be specified only in region code for CUR 2.0, empty
+            # value may be presented as None or NaN
+            region = next((r for r in (regions.get(n), region_codes.get(n))
+                           if r and isinstance(r, str)), None)
+            cloud_account_id = account_id_ca_id_map.get(account_id)
+            if not self._is_region_allowed(cloud_account_id, region):
+                self.detected_cloud_accounts.add(cloud_account_id)
+                skipped_rows.add(n % CHUNK_SIZE)
+        return skipped_rows
+
     def load_parquet_report(self, report_path, account_id_ca_id_map,
                             billing_period, skipped_accounts, report_key=None):
         date_start = opttime.utcnow()
@@ -466,8 +498,19 @@ class AWSReportImporter(CSVBaseReportImporter):
         for i in range(0, dataframe.shape[0], CHUNK_SIZE):
             expense_chunk = self._extract_nested_objects(
                 dataframe.iloc[i:i + CHUNK_SIZE, :].to_dict(), parquet=True)
+            if billing_period is None:
+                # should be detected even if all rows are skipped
+                billing_period = next((
+                    v for v in expense_chunk.get(
+                        'bill/BillingPeriodStartDate', {}).values() if v), None)
+                if hasattr(billing_period, 'timestamp'):
+                    billing_period = billing_period.strftime(
+                        '%Y-%m-%dT%H:%M:%SZ')
+                if billing_period:
+                    LOG.info('detected billing period: %s', billing_period)
             chunk = [{'cost': 0} for _ in range(0, CHUNK_SIZE)]
-            skipped_rows = set()
+            skipped_rows = self._get_rows_skipped_by_region(
+                expense_chunk, account_id_ca_id_map)
             for field_name, values_dict in expense_chunk.items():
                 for n, value in values_dict.items():
                     expense_num = n % CHUNK_SIZE
@@ -476,11 +519,7 @@ class AWSReportImporter(CSVBaseReportImporter):
                     chunk[expense_num]['_rec_n'] = n
                     if hasattr(value, 'timestamp'):
                         value = value.strftime('%Y-%m-%dT%H:%M:%SZ')
-                    if (field_name == 'bill/BillingPeriodStartDate' and
-                            billing_period is None):
-                        billing_period = value
-                        LOG.info('detected billing period: %s', billing_period)
-                    elif field_name == 'lineItem/UsageAccountId':
+                    if field_name == 'lineItem/UsageAccountId':
                         cloud_account_id = account_id_ca_id_map.get(value)
                         if cloud_account_id is None:
                             skipped_accounts.add(value)
@@ -488,10 +527,6 @@ class AWSReportImporter(CSVBaseReportImporter):
                             continue
                         chunk[expense_num]['cloud_account_id'] = cloud_account_id
                         self.detected_cloud_accounts.add(cloud_account_id)
-                    elif field_name == 'product/region':
-                        if not self._is_region_allowed(value):
-                            skipped_rows.add(expense_num)
-                            continue
                     elif field_name == 'lineItem/ResourceId' and value:
                         chunk[expense_num][
                             'resource_id'] = self.short_resource_id(value)
