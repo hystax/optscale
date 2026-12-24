@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12.11, <3.13"
 
 [[package]]
@@ -511,7 +511,7 @@ requires-dist = [
     { name = "boto3", specifier = "==1.34.7" },
     { name = "databricks-sdk", specifier = "==0.11.0" },
     { name = "google-cloud-bigquery", specifier = ">=3.11.4,<4.0" },
-    { name = "google-cloud-compute", specifier = ">=1.14.1,<2.0" },
+    { name = "google-cloud-compute", specifier = ">=1.45.0,<2.0" },
     { name = "google-cloud-iam", specifier = ">=2.16.1,<3.0" },
     { name = "google-cloud-monitoring", specifier = ">=2.15.1,<3.0" },
     { name = "google-cloud-storage", specifier = ">=2.10.0,<3.0" },
@@ -712,17 +712,18 @@ wheels = [
 
 [[package]]
 name = "google-cloud-compute"
-version = "1.37.0"
+version = "1.45.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "google-api-core", extra = ["grpc"] },
     { name = "google-auth" },
+    { name = "grpcio" },
     { name = "proto-plus" },
     { name = "protobuf" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/16/82/13558257718bfa59cd466d3f0269f0a9744281194388f7fe853bed43563b/google_cloud_compute-1.37.0.tar.gz", hash = "sha256:27f029432b52930379f589cf3fa5e33ace966a339ea54cd644b2b5f9e0a481e3", size = 4433750, upload-time = "2025-09-04T14:54:30.601Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d9/51/44e4bdbf1bca9d214f12d84a89d84e4c8e49930e2a673c8d4bcfd8e40d4c/google_cloud_compute-1.45.0.tar.gz", hash = "sha256:85b7b5c63aad7929dadfa3c9b504b9572fc8c87646c86d2dac8e61af901bf23c", size = 4957621, upload-time = "2026-03-06T21:52:56.336Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/00/6f/ba4fc3089b8abcb6674505086344a69015111645f38ea8d162de106a6a61/google_cloud_compute-1.37.0-py3-none-any.whl", hash = "sha256:a11edd6bf74d4e7f5d7400e60b10ab0d1d7e951bb405721f95a138879e68e7af", size = 3420822, upload-time = "2025-09-04T14:54:17.575Z" },
+    { url = "https://files.pythonhosted.org/packages/8e/75/81670e10f96e5bac74304cb0519f99e31305cc8e4e0247f40ed073345c28/google_cloud_compute-1.45.0-py3-none-any.whl", hash = "sha256:94745226b170c2d1304e7402a72c24c0d3d953cab139aeee38329431976ff7c5", size = 3750325, upload-time = "2026-03-06T21:52:43.316Z" },
 ]
 
 [[package]]

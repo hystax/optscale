@@ -7,7 +7,7 @@ import express from "express";
 import cors from "cors";
 import bodyParser from "body-parser";
 import { createProxyMiddleware } from "http-proxy-middleware";
-import expressRateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import checkEnvironment from "./checkEnvironment.js";
 import KeeperClient from "./api/keeper/client.js";
 import SlackerClient from "./api/slacker/client.js";
@@ -114,7 +114,7 @@ const staticDir = path.join(UI_BUILD_PATH, UI_BUILD_DIR);
 
 app.use(express.static(staticDir, { index: false }));
 
-const indexLimiter = expressRateLimit({
+const indexLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 500,
 });
