@@ -62,8 +62,26 @@ class ArchitectureController(BaseController):
     def _get_aws_flavors(self, region):
         return self.aws.get_all_instance_types(region=region)
 
-    def _get_azure_flavors(self):
-        return self.azure.get_flavors_info(architecture=True)
+    def _get_azure_flavors(self, location=None):
+        return self.azure.get_flavors_info(architecture=True,
+                                           location=location)
+
+    def get_azure_locations(self):
+        location_map = self.azure.location_map
+        result = {v: k for k, v in location_map.items()}
+        result.update(self.azure.alias_location_map())
+        return result
+
+    def _get_azure_location(self, region):
+        """ARM name of an Azure region given as ARM name ('westeurope'),
+        display name ('West Europe') or alias ('US West').
+        None when the region is not given or unknown."""
+        if not region:
+            return None
+        locations = self.caller.cached_cloud_call(self.get_azure_locations)
+        if region in locations.values():
+            return region
+        return locations.get(region)
 
     def _get_alibaba_flavors(self, region):
         return self.alibaba.get_all_flavors(region=region)
@@ -84,7 +102,13 @@ class ArchitectureController(BaseController):
         return result
 
     def get_azure_architectures(self, region):
-        flavors = self._get_azure_flavors()
+        location = self._get_azure_location(region)
+        if location is None:
+            # region is optional for azure in this API; without one the
+            # SKUs of every region are loaded, which is slow and memory hungry
+            LOG.warning('Azure region %s not resolved, loading the SKUs '
+                        'of all regions', region)
+        flavors = self._get_azure_flavors(location)
         result = []
         for flavor in flavors.values():
             name = flavor.get('name')

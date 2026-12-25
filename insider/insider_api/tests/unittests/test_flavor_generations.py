@@ -1,6 +1,8 @@
 from unittest.mock import patch
 import optscale_client.insider_client.client as insider_client
 from insider.insider_api.tests.unittests.test_api_base import TestBase
+from insider.insider_api.tests.unittests.test_flavors import (
+    patch_azure_adapter, insert_azure_prices)
 
 
 class TestFlavorGenerationsApi(TestBase):
@@ -20,7 +22,8 @@ class TestFlavorGenerationsApi(TestBase):
             'insider.insider_api.controllers.flavor_generation.'
             'FlavorGenerationController.find_azure_flavor_generation',
             return_value=('Standard_A2_v2', 'Standard_A2', '3.6')
-        ).start()
+        )
+        self.find_azure_flavor_generation.start()
         self.find_alibaba_flavor_generation = patch(
             'insider.insider_api.controllers.flavor_generation.'
             'FlavorGenerationController.find_alibaba_flavor_generation',
@@ -133,6 +136,32 @@ class TestFlavorGenerationsApi(TestBase):
         valid_params['preinstalled'] = 'NA'
         code, _ = self.client.find_flavor_generation(**self.valid_params)
         self.assertEqual(code, 200)
+
+    def test_find_azure_flavor_generation_region_filter(self):
+        self.find_azure_flavor_generation.stop()
+        azure = patch_azure_adapter(
+            'insider.insider_api.controllers.flavor_generation.'
+            'FlavorGenerationController',
+            {'Standard_D2_v3': {'vcpus': 2, 'name': 'Standard_D2_v3',
+                                'ram': 8192, 'family': 'standardDv3Family'},
+             'Standard_D2_v5': {'vcpus': 2, 'name': 'Standard_D2_v5',
+                                'ram': 8192, 'family': 'standardDv5Family'}})
+        insert_azure_prices(self.mongo_client, [
+            ('Standard_D2_v3', 'westus', 'Virtual Machines Dv3 Series', 0.2),
+            ('Standard_D2_v5', 'westus', 'Virtual Machines Dv5 Series', 0.1)])
+        params = {'cloud_type': 'azure_cnr', 'region': 'West US',
+                  'current_flavor': 'Standard_D2_v3', 'os_type': 'Linux'}
+        code, resp = self.client.find_flavor_generation(**params)
+        self.assertEqual(code, 200)
+        self.assertEqual(resp['proposed_flavor'], 'Standard_D2_v5')
+        # the SKU listing is requested for the resolved region only
+        azure.get_flavors_info.assert_called_once_with(location='westus')
+
+        params['region'] = 'Nowhere'
+        code, resp = self.client.find_flavor_generation(**params)
+        self.assertEqual(code, 400)
+        self.verify_error_code(resp, 'OI0012')
+        azure.get_flavors_info.assert_called_once()
 
     def test_currency(self):
         code, _ = self.client.find_flavor_generation(
