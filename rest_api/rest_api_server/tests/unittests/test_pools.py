@@ -1466,6 +1466,26 @@ class TestPoolApi(PoolApiTestBase):
         self.assertEqual(code, 400)
         self.verify_error_code(resp, 'OE0574')
 
+    def test_pool_get_date_range_calendar_quarters(self):
+        # Every quarter fits, although Q2-Q4 last 91-92 days.
+        pool_id = self.org['pool_id']
+
+        def ts(*args):
+            return int(datetime(*args, tzinfo=timezone.utc).timestamp())
+
+        for start, end in [((2026, 1, 1), (2026, 4, 1)),
+                           ((2026, 4, 1), (2026, 7, 1)),
+                           ((2026, 7, 1), (2026, 10, 1)),
+                           ((2026, 10, 1), (2027, 1, 1))]:
+            code, _ = self.client.pool_get(
+                pool_id, start_date=ts(*start), end_date=ts(*end) - 1)
+            self.assertEqual(code, 200)
+
+        code, resp = self.client.pool_get(
+            pool_id, start_date=ts(2026, 7, 1), end_date=ts(2026, 10, 1) + 1)
+        self.assertEqual(code, 400)
+        self.verify_error_code(resp, 'OE0574')
+
     def test_pool_get_date_range_without_details(self):
         pool_id = self.org['pool_id']
         start_ts = 1000000
@@ -1666,6 +1686,14 @@ class TestPoolExpensesReportApi(PoolApiTestBase):
             self.org_id, 0, 7776001, 'csv')
         self.assertEqual(code, 400)
         self.verify_error_code(resp, 'OE0574')
+
+    def test_calendar_quarter_allowed(self):
+        # Q3 lasts 92 days and must still fit the 3-month limit.
+        start = int(datetime(2026, 7, 1, tzinfo=timezone.utc).timestamp())
+        end = int(datetime(2026, 10, 1, tzinfo=timezone.utc).timestamp()) - 1
+        code, _ = self.client.pool_expenses_report_get(
+            self.org_id, start, end, 'csv')
+        self.assertEqual(code, 200)
 
     def test_csv_root_pool_always_included(self):
         code, resp = self.client.pool_expenses_report_get(
