@@ -11,3 +11,7 @@ class TaskState(object):
     PUTTING_TO_HERALD = 'putting_to_herald'
     COMPLETED = 'completed'
     ERROR = 'error'
+
+
+HTTP_TIMEOUT = (10, 120)
+REPORT_HTTP_TIMEOUT = (10, 300)
