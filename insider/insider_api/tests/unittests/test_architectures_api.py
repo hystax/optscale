@@ -1,4 +1,4 @@
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock, PropertyMock
 from insider.insider_api.tests.unittests.test_api_base import TestBase
 
 
@@ -55,6 +55,11 @@ class TestArchitecturesApi(TestBase):
     def test_get_azure_architecture(self):
         patch(
             'insider.insider_api.controllers.architecture.'
+            'ArchitectureController._get_azure_location',
+            return_value='t'
+        ).start()
+        patch(
+            'insider.insider_api.controllers.architecture.'
             'ArchitectureController._get_azure_flavors',
             return_value={
                 'test_flavor': {
@@ -76,6 +81,35 @@ class TestArchitecturesApi(TestBase):
                 'flavor': f,
                 'region': 't'
             })
+
+    def test_get_azure_architecture_region_filter(self):
+        azure = MagicMock()
+        azure.location_map = {'westus': 'West US', 'uksouth': 'UK South'}
+        azure.alias_location_map.return_value = {'US West': 'westus'}
+        azure.get_flavors_info.return_value = {
+            'flavor_a': {'name': 'flavor_a', 'architecture': 'x64'},
+        }
+        patch('insider.insider_api.controllers.architecture.'
+              'ArchitectureController.azure', new_callable=PropertyMock,
+              return_value=azure).start()
+        # display name, ARM name and alias all resolve to the ARM name,
+        # so the SKU listing is requested for that region only
+        for region in ['West US', 'westus', 'US West']:
+            azure.get_flavors_info.reset_mock()
+            code, resp = self.client.get_architecture(
+                'azure_cnr', 'flavor_%s' % region, region=region)
+            self.assertEqual(code, 200)
+            self.assertEqual(resp['architecture'], 'Unknown')
+            azure.get_flavors_info.assert_called_once_with(
+                architecture=True, location='westus')
+        # region is optional for azure: no region, no filter
+        self.mongo_client.insider.architectures.delete_many({})
+        azure.get_flavors_info.reset_mock()
+        code, resp = self.client.get_architecture('azure_cnr', 'flavor_a')
+        self.assertEqual(code, 200)
+        self.assertEqual(resp['architecture'], 'x86_64')
+        azure.get_flavors_info.assert_called_once_with(
+            architecture=True, location=None)
 
     def test_get_alibaba_architecture(self):
         patch(

@@ -840,8 +840,20 @@ class Azure(CloudBase):
             [c.value for c in caps if c.name == 'MemoryGB'][0]) * 1024
         return int(vcpu), int(ram)
 
-    def get_flavors_info(self, flavors=None, architecture=False):
-        all_sku = self.compute.resource_skus.list()
+    def get_flavors_info(self, flavors=None, architecture=False,
+                         location=None):
+        """
+        Virtual machine SKUs with vcpus/ram/family, keyed by name.
+        :param location: ARM region name, e.g. 'westeurope'. Without it the
+            request returns the SKUs of every region of the subscription,
+            tens of MB of JSON that the SDK turns into about 1.5 GB of
+            objects. Location is the only filter the API supports, and it
+            is enough to keep both the response and the memory small.
+        """
+        list_kwargs = {}
+        if location:
+            list_kwargs['filter'] = "location eq '{}'".format(location)
+        all_sku = self.compute.resource_skus.list(**list_kwargs)
         flavor_map = {s.name: s for s in all_sku
                       if s.resource_type == 'virtualMachines'}
         result_flavors = list(flavor_map.keys())

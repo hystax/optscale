@@ -169,7 +169,13 @@ class FlavorGenerationController(FlavorController):
             return {}
         proposed_prices = []
         with CachedThreadPoolExecutor(self.mongo_client) as executor:
-            flavor_map = executor.submit(self.get_azure_flavors).result()
+            locations_future = executor.submit(self.get_azure_locations)
+            locations = locations_future.result()
+            location = locations.get(region)
+            if not location:
+                raise WrongArgumentsException(Err.OI0012, [region])
+            flavor_map = executor.submit(
+                self.get_azure_flavors, location).result()
             flavor_info = flavor_map.get(current_flavor, {})
             flavor_family = flavor_info.get('family')
             if flavor_family not in AZURE_FAMILY_GENERATION_MAP:
@@ -185,11 +191,6 @@ class FlavorGenerationController(FlavorController):
                     flavor.get('vcpus') == vcpu and
                     flavor.get('ram') == ram)
             }
-            locations_future = executor.submit(self.get_azure_locations)
-            locations = locations_future.result()
-            location = locations.get(region)
-            if not location:
-                raise WrongArgumentsException(Err.OI0012, [region])
             current_prices = executor.submit(
                 self.get_azure_prices, location,
                 re.sub(r'[0-9]+', '[0-9]+', current_flavor, 1), currency

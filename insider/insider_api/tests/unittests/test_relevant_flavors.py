@@ -193,6 +193,10 @@ class TestRelevantFlavorsApi(TestBase):
         }
         self.insert_azure_pricing(utcnow_timestamp())
         code, resp = self.client.get_relevant_flavors('azure_cnr', 'us')
+        # the SKU listing is requested per region of the global region
+        self.assertEqual(self.azure_cad.get_flavors_info.call_count, 2)
+        self.azure_cad.get_flavors_info.assert_any_call(location='westus')
+        self.azure_cad.get_flavors_info.assert_any_call(location='westus2')
         self.assertEqual(resp, {
             'azure_cnr': [
                 {'cpu': 1, 'memory': 1.0,

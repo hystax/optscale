@@ -152,8 +152,8 @@ class FlavorController(BaseController):
         result.update(self.azure.alias_location_map())
         return result
 
-    def get_azure_flavors(self):
-        return self.azure.get_flavors_info()
+    def get_azure_flavors(self, location=None):
+        return self.azure.get_flavors_info(location=location)
 
     @staticmethod
     def _set_meter_name(meter_id, prices):
@@ -200,7 +200,7 @@ class FlavorController(BaseController):
             location = locations.get(region)
             if not location:
                 raise WrongArgumentsException(Err.OI0012, [region])
-            flavors_future = executor.submit(self.get_azure_flavors)
+            flavors_future = executor.submit(self.get_azure_flavors, location)
             m_id = meter_id if mode == 'current' else None
             prices_future = executor.submit(
                 self.get_azure_prices, location, instance_family, currency, m_id)
