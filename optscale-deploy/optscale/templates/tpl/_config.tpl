@@ -263,6 +263,8 @@ etcd:
     port: {{ .Values.smtp.port }}
     password: {{ .Values.smtp.password }}
     protocol: {{ .Values.smtp.protocol }}
+  katara_worker:
+    task_timeout: {{ .Values.katara_worker.task_timeout }}
   resource_discovery_settings:
     discover_size: {{ .Values.resource_discovery_settings.discover_size }}
     timeout: {{ .Values.resource_discovery_settings.timeout }}

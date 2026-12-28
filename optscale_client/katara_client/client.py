@@ -45,9 +45,10 @@ class AbstractHttpProvider(metaclass=ABCMeta):
 
 
 class RequestsHttpProvider(AbstractHttpProvider):
-    def __init__(self, url, secret="", verify=True, ip=None):
+    def __init__(self, url, secret="", verify=True, ip=None, timeout=None):
         self.url = url
         self.verify = verify
+        self.timeout = timeout
         self.session = requests.session()
         super().__init__(secret, ip)
 
@@ -59,7 +60,12 @@ class RequestsHttpProvider(AbstractHttpProvider):
     def request(self, path, method, data=None):
         full_url = self.url + path
         response = self.session.request(
-            method, full_url, data=data, headers=self.headers, verify=self.verify
+            method,
+            full_url,
+            data=data,
+            headers=self.headers,
+            verify=self.verify,
+            timeout=self.timeout,
         )
         response.raise_for_status()
         response_body = None
@@ -109,11 +115,14 @@ class Client:
         secret="",
         verify=True,
         ip=None,
+        timeout=None,
     ):
         if http_provider is None:
             if url is None:
                 url = "http://%s:%s" % (address, port)
-            http_provider = RequestsHttpProvider(url, secret, verify, ip)
+            http_provider = RequestsHttpProvider(
+                url, secret, verify, ip, timeout=timeout
+            )
         self._http_provider = http_provider
         self._api_version = api_version
 

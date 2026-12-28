@@ -9,3 +9,5 @@ COPY katara/katara_worker/pyproject.toml katara/katara_worker/uv.lock ./katara/k
 COPY katara/.pylintrc katara/.coveragerc ./katara/katara_worker/
 
 RUN uv --project katara/katara_worker sync --locked
+
+COPY katara/katara_worker/tests ./katara/katara_worker/tests

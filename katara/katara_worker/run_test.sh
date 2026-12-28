@@ -15,4 +15,11 @@ echo "Pylint tests>>>"
 docker run -i --rm ${TEST_IMAGE} \
     bash -c "uv --project katara/katara_worker run pylint --rcfile=katara/katara_worker/.pylintrc --fail-under=9 --fail-on=E,C,F ./katara"
 
+echo "<<<Pylint tests"
+
+echo "Unit tests>>>"
+docker run -i --rm ${TEST_IMAGE} \
+    bash -c "uv --project katara/katara_worker run python -m unittest discover ./katara/katara_worker/tests"
+echo "<<<Unit tests"
+
 docker rmi ${TEST_IMAGE}

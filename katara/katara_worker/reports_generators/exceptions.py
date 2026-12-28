@@ -1,0 +1,2 @@
+class NoCloudAccountsError(Exception):
+    pass

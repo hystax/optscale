@@ -323,6 +323,7 @@ katara_worker:
     repository: katara_worker
     tag: *tag
     pullPolicy: Never
+  task_timeout: 3600
 
 bumischeduler:
   name: &bumi_scheduler_name bumischeduler

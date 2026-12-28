@@ -15,6 +15,8 @@ OBSERVE_TIMEOUT = 2 * 60 * 60
 # long a task may go without reporting progress before the pod is unhealthy
 DISCOVERY_CONCURRENCY = 1
 DISCOVERY_MAX_STALL_SECONDS = 30 * 60
+# katara worker: max seconds between two steps of a task
+KATARA_TASK_TIMEOUT = 60 * 60
 
 
 class RetriableException(Exception):
@@ -503,6 +505,19 @@ class Client(etcd.Client):
             observe_timeout = OBSERVE_TIMEOUT
         debug = params['debug'] == 'True'
         return discover_size, timeout, writing_timeout, observe_timeout, debug
+
+    def katara_worker_task_timeout(self):
+        """
+        Max seconds between two steps of a katara worker task
+        :return: int
+        """
+        try:
+            params = self.read_branch('/katara_worker')
+            task_timeout = int(params['task_timeout'])
+        except (etcd.EtcdKeyNotFound, KeyError, ValueError):
+            return KATARA_TASK_TIMEOUT
+
+        return task_timeout if task_timeout > 0 else KATARA_TASK_TIMEOUT
 
     def resource_discovery_worker_params(self):
         """

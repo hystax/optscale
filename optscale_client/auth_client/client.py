@@ -59,9 +59,10 @@ class AbstractHttpProvider(metaclass=ABCMeta):
 
 class RequestsHttpProvider(AbstractHttpProvider):
     def __init__(self, url, token='', secret='', verify=True,
-                 ip=None):
+                 ip=None, timeout=None):
         self.url = url
         self.verify = verify
+        self.timeout = timeout
         self.session = requests.session()
         super().__init__(token, secret, ip)
 
@@ -69,8 +70,14 @@ class RequestsHttpProvider(AbstractHttpProvider):
            retry_on_exception=retry_if_connection_error)
     def request(self, path, method, data=None):
         full_url = self.url + path
-        response = self.session.request(method, full_url, data=data,
-                                        headers=self.headers, verify=self.verify)
+        response = self.session.request(
+            method,
+            full_url,
+            data=data,
+            headers=self.headers,
+            verify=self.verify,
+            timeout=self.timeout,
+        )
         response.raise_for_status()
         response_body = None
         if response.status_code != requests.codes.no_content:
@@ -107,14 +114,25 @@ class FetchMethodHttpProvider(AbstractHttpProvider):
 
 
 class Client:
-    def __init__(self, address="127.0.0.1", port="80", api_version="v1",
-                 url=None, http_provider=None, token='', secret='',
-                 verify=True, ip=None):
+    def __init__(
+        self,
+        address="127.0.0.1",
+        port="80",
+        api_version="v1",
+        url=None,
+        http_provider=None,
+        token='',
+        secret='',
+        verify=True,
+        ip=None,
+        timeout=None,
+    ):
         if http_provider is None:
             if url is None:
                 url = "http://%s:%s" % (address, port)
-            http_provider = RequestsHttpProvider(url, token, secret, verify,
-                                                 ip)
+            http_provider = RequestsHttpProvider(
+                url, token, secret, verify, ip, timeout=timeout
+            )
         self._http_provider = http_provider
         self._api_version = api_version
 
