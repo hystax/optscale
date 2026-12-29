@@ -1,10 +1,11 @@
+import calendar
 import json
+from datetime import datetime, timezone
 
 from rest_api.rest_api_server.exceptions import Err
 from rest_api.rest_api_server.models.models import Organization
 from rest_api.rest_api_server.utils import (
-    run_task, ModelEncoder, check_bool_attribute, check_int_attribute,
-    SECONDS_IN_HOUR)
+    run_task, ModelEncoder, check_bool_attribute, check_int_attribute)
 from rest_api.rest_api_server.controllers.pool import PoolAsyncController
 from rest_api.rest_api_server.handlers.v2.base import BaseHandler
 from rest_api.rest_api_server.handlers.v1.base_async import (
@@ -15,7 +16,21 @@ from tools.optscale_exceptions.common_exc import (
     NotFoundException, WrongArgumentsException)
 from tools.optscale_exceptions.http_exc import OptHTTPError
 
-DATE_RANGE_MAX = SECONDS_IN_HOUR * 24 * 30 * 3  # 3 months
+DATE_RANGE_MAX_MONTHS = 3
+
+
+def add_months(timestamp, months):
+    """Unix timestamp `months` calendar months after `timestamp` (UTC).
+
+    The day is clamped to the length of the target month, so 30 Nov + 3
+    months is 28/29 Feb. A fixed number of days cannot express "3 months":
+    90 days rejects every quarter except Q1.
+    """
+    date = datetime.fromtimestamp(timestamp, tz=timezone.utc)
+    month_index = date.month - 1 + months
+    year, month = date.year + month_index // 12, month_index % 12 + 1
+    day = min(date.day, calendar.monthrange(year, month)[1])
+    return int(date.replace(year=year, month=month, day=day).timestamp())
 
 
 def validate_dates(start_date, end_date, required=False):
@@ -37,7 +52,7 @@ def validate_dates(start_date, end_date, required=False):
             raise OptHTTPError.from_opt_exception(400, ex) from ex
     if end_date < start_date:
         raise OptHTTPError(400, Err.OE0446, ['end_date', 'start_date'])
-    if end_date - start_date > DATE_RANGE_MAX:
+    if end_date > add_months(start_date, DATE_RANGE_MAX_MONTHS):
         raise OptHTTPError(400, Err.OE0574, ['3 months'])
 
 
