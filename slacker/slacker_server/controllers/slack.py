@@ -576,7 +576,7 @@ class SlackController(BaseController):
                     value = view_value['selected_options']
             else:
                 continue
-            if type_ == bool:
+            if type_ is bool:
                 input_data[field] = len(value) > 0
             else:
                 input_data[field] = type_(value['value'])

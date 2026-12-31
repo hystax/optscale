@@ -22,7 +22,7 @@ class AuthHandler(BaseAuthHandler):
             else:
                 arg = self.get_argument(name, default=default)
                 if arg:
-                    if type == bool:
+                    if type is bool:
                         lowered = arg.lower()
                         if lowered not in ["true", "false"]:
                             raise WrongArgumentsException(Err.OK0046, [name])
