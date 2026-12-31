@@ -186,7 +186,7 @@ class CloudAccountController(BaseController, ClickHouseMixin):
                     param_value = config_part.get(param_name)
                     if param_value is not None and not param_value and param.default:
                         config_part[param_name] = param.default
-                    if param.type == str:
+                    if param.type is str:
                         func(param_name, config_part.get(param_name),
                              check_length=param.check_len)
                     else:

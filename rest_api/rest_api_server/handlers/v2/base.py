@@ -7,7 +7,7 @@ class BaseHandler(BaseHandler_v1):
     def get_arg(self, name, type, default=None, repeated=False):
 
         def handle_arg_value(value):
-            if type == bool and isinstance(value, str):
+            if type is bool and isinstance(value, str):
                 lowered = value.lower()
                 if lowered not in ['true', 'false']:
                     raise ValueError('%s should be true or false' % value)
@@ -17,7 +17,7 @@ class BaseHandler(BaseHandler_v1):
         try:
             if repeated:
                 result = self.get_arguments(name)
-                if type == bool:
+                if type is bool:
                     for i, arg in enumerate(result):
                         if isinstance(arg, str):
                             result[i] = handle_arg_value(arg)

@@ -131,7 +131,7 @@ class BaseHandler(tornado.web.RequestHandler):
             else:
                 arg = self.get_argument(name, default=default)
                 if arg:
-                    if type == bool and isinstance(arg, str):
+                    if type is bool and isinstance(arg, str):
                         lowered = arg.lower()
                         if lowered not in ['true', 'false']:
                             raise ValueError(

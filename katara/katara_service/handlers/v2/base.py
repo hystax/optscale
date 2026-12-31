@@ -142,7 +142,7 @@ class BaseHandler(tornado.web.RequestHandler):
             else:
                 arg = self.get_argument(name, default=default)
                 if arg:
-                    if type_ == bool:
+                    if type_ is bool:
                         lowered = arg.lower()
                         if lowered not in ['true', 'false']:
                             raise WrongArgumentsException(Err.OKA0026, [name])
